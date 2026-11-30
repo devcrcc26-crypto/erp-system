@@ -521,6 +521,9 @@ export default function PayrollRunDetailPageContent({
     const sum = (pick: (e: PayrollEntryDetail) => number) =>
       filteredEntries.reduce((acc, e) => acc + pick(e), 0);
     return {
+      basic: sum((e) => parsePayrollMoney(e.basicSalary)),
+      earned: sum((e) => parsePayrollMoney(e.earnedSalary)),
+      ot: sum((e) => parsePayrollMoney(e.totalOtPay)),
       monthlyBonus: sum((e) => parsePayrollMoney(e.monthlyBonus)),
       gross: sum((e) => parsePayrollMoney(e.grossIncome)),
       pension: sum((e) => parsePayrollMoney(e.pensionEmployee)),
@@ -882,6 +885,27 @@ export default function PayrollRunDetailPageContent({
           ]
         : [
             {
+              title: t('hr.payroll.entry.basic'),
+              dataIndex: 'basicSalary' as const,
+              align: 'right' as const,
+              width: 120,
+              render: (v: MoneyField) => <MoneyCell value={v} />,
+            },
+            {
+              title: t('hr.payroll.entry.earned'),
+              dataIndex: 'earnedSalary' as const,
+              align: 'right' as const,
+              width: 120,
+              render: (v: MoneyField) => <MoneyCell value={v} />,
+            },
+            {
+              title: t('hr.payroll.entry.otPay'),
+              dataIndex: 'totalOtPay' as const,
+              align: 'right' as const,
+              width: 110,
+              render: (v: MoneyField) => <MoneyCell value={v} />,
+            },
+            {
               title: t('hr.payroll.entry.monthlyBonus'),
               dataIndex: 'monthlyBonus' as const,
               align: 'right' as const,
@@ -1079,6 +1103,18 @@ export default function PayrollRunDetailPageContent({
             </dd>
           </div>
           <div>
+            <dt>{t('hr.payroll.entry.basic')}</dt>
+            <dd>{formatPayrollMoney(entry.basicSalary)}</dd>
+          </div>
+          <div>
+            <dt>{t('hr.payroll.entry.earned')}</dt>
+            <dd>{formatPayrollMoney(entry.earnedSalary)}</dd>
+          </div>
+          <div>
+            <dt>{t('hr.payroll.entry.otPay')}</dt>
+            <dd>{formatPayrollMoney(entry.totalOtPay)}</dd>
+          </div>
+          <div>
             <dt>{t('hr.payroll.entry.gross')}</dt>
             <dd>{formatPayrollMoney(entry.grossIncome)}</dd>
           </div>
@@ -1156,6 +1192,9 @@ export default function PayrollRunDetailPageContent({
             { ...signedMoney(totals.delta), className: 'erp-payroll-col-net' },
           ]
         : [
+            money(totals.basic),
+            money(totals.earned),
+            money(totals.ot),
             money(totals.monthlyBonus),
             { ...money(totals.gross), className: 'erp-payroll-col-gross' },
             money(totals.pension),
