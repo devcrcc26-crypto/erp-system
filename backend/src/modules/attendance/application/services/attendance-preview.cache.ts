@@ -2,24 +2,17 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
-const PREVIEW_TTL_SECONDS = 600;
-
-type CacheEntry<T> = {
-  value: T;
-  expiresAt: number;
-};
-
 /**
  * Preview-session store for attendance import.
  *
- * Uses Redis (REDIS_HOST / REDIS_PORT) when REDIS_ENABLED=true; otherwise an
- * in-memory Map with the same TTL semantics so local/dev works without Redis.
- * The project does not use @nestjs/cache-manager or Upstash.
+ * Sessions do not time out: they live until confirm deletes the key (or the
+ * process restarts for the in-memory fallback). Uses Redis when
+ * REDIS_ENABLED=true; otherwise an in-memory Map.
  */
 @Injectable()
 export class AttendancePreviewCache implements OnModuleDestroy {
   private readonly logger = new Logger(AttendancePreviewCache.name);
-  private readonly memory = new Map<string, CacheEntry<unknown>>();
+  private readonly memory = new Map<string, unknown>();
   private readonly redis: Redis | null;
   private readonly redisEnabled: boolean;
 
@@ -54,20 +47,17 @@ export class AttendancePreviewCache implements OnModuleDestroy {
   }
 
   /**
-   * Stores a preview payload for 10 minutes.
+   * Stores a preview payload until confirm (or process restart for memory).
    */
   async set<T>(key: string, value: T): Promise<void> {
     if (await this.tryRedisSet(key, value)) {
       return;
     }
-    this.memory.set(key, {
-      value,
-      expiresAt: Date.now() + PREVIEW_TTL_SECONDS * 1000,
-    });
+    this.memory.set(key, value);
   }
 
   /**
-   * Returns a preview payload or null when missing/expired.
+   * Returns a preview payload or null when missing (e.g. after confirm).
    */
   async get<T>(key: string): Promise<T | null> {
     const fromRedis = await this.tryRedisGet<T>(key);
@@ -75,19 +65,14 @@ export class AttendancePreviewCache implements OnModuleDestroy {
       return fromRedis;
     }
 
-    const entry = this.memory.get(key);
-    if (!entry) {
+    if (!this.memory.has(key)) {
       return null;
     }
-    if (entry.expiresAt <= Date.now()) {
-      this.memory.delete(key);
-      return null;
-    }
-    return entry.value as T;
+    return this.memory.get(key) as T;
   }
 
   /**
-   * Deletes a preview payload after confirm (or on expiry cleanup).
+   * Deletes a preview payload after confirm.
    */
   async del(key: string): Promise<void> {
     if (this.redis && this.redis.status === 'ready') {
@@ -109,12 +94,8 @@ export class AttendancePreviewCache implements OnModuleDestroy {
       return false;
     }
     try {
-      await this.redis.set(
-        key,
-        JSON.stringify(value),
-        'EX',
-        PREVIEW_TTL_SECONDS,
-      );
+      // No EX — import sessions must not expire while HR is still reviewing.
+      await this.redis.set(key, JSON.stringify(value));
       return true;
     } catch (error: unknown) {
       this.logger.warn(

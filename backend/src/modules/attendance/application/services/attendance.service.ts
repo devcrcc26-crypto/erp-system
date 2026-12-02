@@ -562,7 +562,7 @@ export class AttendanceService
 
   /**
    * Parses an uploaded Deli export, matches employees, and caches the preview
-   * for 10 minutes pending confirm.
+   * until confirm (no session timeout).
    */
   async previewImport(
     file: Express.Multer.File,
@@ -1014,11 +1014,27 @@ export class AttendanceService
     }
 
     const assignments = dto.manualAssignments ?? [];
+    const matchedAssignmentByIndex = new Map<number, string>();
     const reviewAssignmentByIndex = new Map<number, string>();
     const rejectedAssignmentByIndex = new Map<number, string>();
 
     for (const assignment of assignments) {
-      if (assignment.bucket === 'review') {
+      if (assignment.bucket === 'matched') {
+        if (
+          assignment.rowIndex < 0 ||
+          assignment.rowIndex >= matched.length
+        ) {
+          throw new BadRequestException(
+            `Invalid matched row index: ${assignment.rowIndex}`,
+          );
+        }
+        if (matchedAssignmentByIndex.has(assignment.rowIndex)) {
+          throw new BadRequestException(
+            `Duplicate manual assignment for matched row ${assignment.rowIndex}`,
+          );
+        }
+        matchedAssignmentByIndex.set(assignment.rowIndex, assignment.employeeId);
+      } else if (assignment.bucket === 'review') {
         if (
           assignment.rowIndex < 0 ||
           assignment.rowIndex >= review.length
@@ -1149,7 +1165,46 @@ export class AttendanceService
     let autoMatchedCount = 0;
     let manualAssignedCount = 0;
 
-    for (const row of matched) {
+    const excludedMatchedIndices = new Set(dto.excludedMatchedIndices ?? []);
+    for (const rowIndex of excludedMatchedIndices) {
+      if (rowIndex < 0 || rowIndex >= matched.length) {
+        throw new BadRequestException(
+          `Invalid excluded matched row index: ${rowIndex}`,
+        );
+      }
+    }
+
+    for (let matchedIndex = 0; matchedIndex < matched.length; matchedIndex += 1) {
+      const row = matched[matchedIndex];
+      const overrideId = matchedAssignmentByIndex.get(matchedIndex);
+      if (overrideId) {
+        const employee = employeeById.get(overrideId);
+        if (!employee) {
+          throw new BadRequestException(
+            'One or more selected employees were not found in this company',
+          );
+        }
+        claimEmployee(overrideId);
+        rowsToImport.push({
+          ...row,
+          matchedEmployeeId: employee.id,
+          matchedEmployeeName: formatUserDisplayName(employee),
+          matchedEmployeeErpId: employee.employeeId,
+          confidence: 'MANUAL',
+          score: 100,
+          matchMethod: AttendanceMatchMethod.MANUAL,
+        });
+        manualAssignedCount += 1;
+        identitiesToUpsert.push({
+          attendanceId: row.attendanceId,
+          attendanceName: row.attendanceName,
+          userId: employee.id,
+        });
+        continue;
+      }
+      if (excludedMatchedIndices.has(matchedIndex)) {
+        continue;
+      }
       if (!row.matchedEmployeeId) {
         continue;
       }

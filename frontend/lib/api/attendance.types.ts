@@ -307,7 +307,7 @@ export interface AttendanceImportSummary {
 
 export interface ManualAssignmentDto {
   rowIndex: number;
-  bucket: 'review' | 'rejected';
+  bucket: 'matched' | 'review' | 'rejected';
   employeeId: string;
 }
 
@@ -326,6 +326,11 @@ export interface ConfirmAttendanceImportDto {
   previewToken: string;
   overwrite: boolean;
   confirmedReviewIndices?: number[];
+  /**
+   * Matched-bucket indices to skip when HR resolves a duplicate ERP match
+   * in favour of another attendance row.
+   */
+  excludedMatchedIndices?: number[];
   manualAssignments?: ManualAssignmentDto[];
   ignoredRows?: IgnoreAttendanceRowDto[];
   missingEmployeeActions?: MissingEmployeeImportActionDto[];

@@ -12,6 +12,7 @@ import {
   Drawer,
   Input,
   Popconfirm,
+  Radio,
   Select,
   Space,
   Spin,
@@ -88,10 +89,29 @@ type MissingResolutionState = {
   note: string;
 };
 
+type ClaimBucket = 'matched' | 'review' | 'rejected';
+
 type EditingCell =
-  | { bucket: 'review'; index: number }
-  | { bucket: 'rejected'; index: number }
+  | { bucket: ClaimBucket; index: number }
   | null;
+
+type DuplicateMatchClaim = {
+  bucket: ClaimBucket;
+  index: number;
+  attendanceName: string;
+  attendanceId: string;
+};
+
+type DuplicateMatchGroup = {
+  employeeId: string;
+  employeeName: string;
+  employeeErpId: string | null;
+  claims: DuplicateMatchClaim[];
+};
+
+function claimKey(bucket: ClaimBucket, index: number): string {
+  return `${bucket}:${index}`;
+}
 
 type EmployeeLabel = {
   id: string;
@@ -174,6 +194,17 @@ export default function AttendanceImportModal({
   const [rejectedAssignments, setRejectedAssignments] = useState<
     Record<number, string>
   >({});
+  /**
+   * When several attendance rows claim the same ERP employee, HR picks one
+   * claim key (`matched:0`, `review:2`, …) to keep for that employee.
+   */
+  const [duplicateWinners, setDuplicateWinners] = useState<
+    Record<string, string>
+  >({});
+  /** matchedIndex → different ERP employee after losing a duplicate conflict. */
+  const [matchedReassignments, setMatchedReassignments] = useState<
+    Record<number, string>
+  >({});
   /** missing employee id → resolution for the import month */
   const [missingResolutions, setMissingResolutions] = useState<
     Record<string, MissingResolutionState>
@@ -210,6 +241,8 @@ export default function AttendanceImportModal({
     setReviewSelections({});
     setReviewOverrides({});
     setRejectedAssignments({});
+    setDuplicateWinners({});
+    setMatchedReassignments({});
     setMissingResolutions({});
     setIgnoredReasons({});
     setIgnoreReasonDrafts({});
@@ -274,10 +307,6 @@ export default function AttendanceImportModal({
 
   const skippedReviewCount =
     (preview?.review.length ?? 0) - selectedReviewCount;
-  const importCount =
-    (preview?.matched.length ?? 0) +
-    selectedReviewCount +
-    manuallyAssignedCount;
   const ignoredLocalCount = Object.keys(ignoredReasons).length;
   const rejectedCount =
     (preview?.rejected.length ?? 0) -
@@ -286,33 +315,234 @@ export default function AttendanceImportModal({
   const totalIgnoredCount =
     (preview?.ignored?.length ?? 0) + ignoredLocalCount;
 
-  /** Employee IDs already claimed by auto-match, included review, or manual picks. */
-  const takenEmployeeIds = useMemo(() => {
-    const taken = new Set<string>();
+  /** Attendance rows that currently claim each ERP employee. */
+  const duplicateMatchGroups = useMemo((): DuplicateMatchGroup[] => {
     if (!preview) {
-      return taken;
+      return [];
     }
-    for (const row of preview.matched) {
-      if (row.matchedEmployeeId) {
-        taken.add(row.matchedEmployeeId);
+    const byEmployee = new Map<
+      string,
+      {
+        employeeName: string;
+        employeeErpId: string | null;
+        claims: DuplicateMatchClaim[];
       }
-    }
+    >();
+
+    const addClaim = (
+      employeeId: string,
+      employeeName: string,
+      employeeErpId: string | null,
+      claim: DuplicateMatchClaim,
+    ): void => {
+      const existing = byEmployee.get(employeeId);
+      if (existing) {
+        existing.claims.push(claim);
+        return;
+      }
+      byEmployee.set(employeeId, {
+        employeeName,
+        employeeErpId,
+        claims: [claim],
+      });
+    };
+
+    preview.matched.forEach((row, index) => {
+      const reassignedId = matchedReassignments[index];
+      if (reassignedId) {
+        const label = employeeLabels[reassignedId];
+        addClaim(reassignedId, label?.name ?? reassignedId, label?.employeeId ?? null, {
+          bucket: 'matched',
+          index,
+          attendanceName: row.attendanceName,
+          attendanceId: row.attendanceId,
+        });
+        return;
+      }
+      if (!row.matchedEmployeeId) {
+        return;
+      }
+      addClaim(
+        row.matchedEmployeeId,
+        row.matchedEmployeeName ?? row.matchedEmployeeId,
+        row.matchedEmployeeErpId,
+        {
+          bucket: 'matched',
+          index,
+          attendanceName: row.attendanceName,
+          attendanceId: row.attendanceId,
+        },
+      );
+    });
+
     preview.review.forEach((row, index) => {
       if (!reviewSelections[index]) {
         return;
       }
       const overrideId = reviewOverrides[index];
-      if (overrideId) {
-        taken.add(overrideId);
-      } else if (row.matchedEmployeeId) {
+      const employeeId = overrideId ?? row.matchedEmployeeId;
+      if (!employeeId) {
+        return;
+      }
+      const label = overrideId ? employeeLabels[overrideId] : null;
+      addClaim(
+        employeeId,
+        label?.name ?? row.matchedEmployeeName ?? employeeId,
+        label?.employeeId ?? row.matchedEmployeeErpId,
+        {
+          bucket: 'review',
+          index,
+          attendanceName: row.attendanceName,
+          attendanceId: row.attendanceId,
+        },
+      );
+    });
+
+    for (const [indexRaw, employeeId] of Object.entries(rejectedAssignments)) {
+      const index = Number(indexRaw);
+      const row = preview.rejected[index];
+      if (!row) {
+        continue;
+      }
+      const label = employeeLabels[employeeId];
+      addClaim(
+        employeeId,
+        label?.name ?? employeeId,
+        label?.employeeId ?? null,
+        {
+          bucket: 'rejected',
+          index,
+          attendanceName: row.attendanceName,
+          attendanceId: row.attendanceId,
+        },
+      );
+    }
+
+    return [...byEmployee.entries()]
+      .filter(([, group]) => group.claims.length > 1)
+      .map(([employeeId, group]) => ({
+        employeeId,
+        employeeName: group.employeeName,
+        employeeErpId: group.employeeErpId,
+        claims: group.claims,
+      }));
+  }, [
+    preview,
+    reviewSelections,
+    reviewOverrides,
+    rejectedAssignments,
+    matchedReassignments,
+    employeeLabels,
+  ]);
+
+  const unresolvedDuplicateCount = useMemo(
+    () =>
+      duplicateMatchGroups.filter(
+        (group) => !duplicateWinners[group.employeeId],
+      ).length,
+    [duplicateMatchGroups, duplicateWinners],
+  );
+
+  const excludedMatchedIndices = useMemo(() => {
+    const excluded = new Set<number>();
+    for (const group of duplicateMatchGroups) {
+      const winner = duplicateWinners[group.employeeId];
+      if (!winner) {
+        continue;
+      }
+      for (const claim of group.claims) {
+        if (
+          claim.bucket === 'matched' &&
+          claimKey(claim.bucket, claim.index) !== winner
+        ) {
+          excluded.add(claim.index);
+        }
+      }
+    }
+    return excluded;
+  }, [duplicateMatchGroups, duplicateWinners]);
+
+  const matchedReassignmentCount = Object.keys(matchedReassignments).length;
+  const importCount =
+    (preview?.matched.length ?? 0) -
+    excludedMatchedIndices.size +
+    matchedReassignmentCount +
+    selectedReviewCount +
+    manuallyAssignedCount;
+
+  /** Employee IDs already claimed by a kept match (winners only for conflicts). */
+  const takenEmployeeIds = useMemo(() => {
+    const taken = new Set<string>();
+    if (!preview) {
+      return taken;
+    }
+
+    const winnerByEmployee = duplicateWinners;
+    const conflictEmployeeIds = new Set(
+      duplicateMatchGroups.map((group) => group.employeeId),
+    );
+
+    const isKeptClaim = (
+      employeeId: string,
+      bucket: ClaimBucket,
+      index: number,
+    ): boolean => {
+      if (!conflictEmployeeIds.has(employeeId)) {
+        return true;
+      }
+      const winner = winnerByEmployee[employeeId];
+      if (!winner) {
+        // Unresolved: still mark taken so search cannot pile on more claims.
+        return true;
+      }
+      return winner === claimKey(bucket, index);
+    };
+
+    preview.matched.forEach((row, index) => {
+      const reassignedId = matchedReassignments[index];
+      if (reassignedId) {
+        if (isKeptClaim(reassignedId, 'matched', index)) {
+          taken.add(reassignedId);
+        }
+        return;
+      }
+      if (
+        row.matchedEmployeeId &&
+        !excludedMatchedIndices.has(index) &&
+        isKeptClaim(row.matchedEmployeeId, 'matched', index)
+      ) {
         taken.add(row.matchedEmployeeId);
       }
     });
-    for (const employeeId of Object.values(rejectedAssignments)) {
-      taken.add(employeeId);
+    preview.review.forEach((row, index) => {
+      if (!reviewSelections[index]) {
+        return;
+      }
+      const overrideId = reviewOverrides[index];
+      const employeeId = overrideId ?? row.matchedEmployeeId;
+      if (!employeeId) {
+        return;
+      }
+      if (isKeptClaim(employeeId, 'review', index)) {
+        taken.add(employeeId);
+      }
+    });
+    for (const [indexRaw, employeeId] of Object.entries(rejectedAssignments)) {
+      if (isKeptClaim(employeeId, 'rejected', Number(indexRaw))) {
+        taken.add(employeeId);
+      }
     }
     return taken;
-  }, [preview, reviewSelections, reviewOverrides, rejectedAssignments]);
+  }, [
+    preview,
+    reviewSelections,
+    reviewOverrides,
+    rejectedAssignments,
+    matchedReassignments,
+    duplicateMatchGroups,
+    duplicateWinners,
+    excludedMatchedIndices,
+  ]);
 
   const searchOptions = useMemo(() => {
     return employeeSearchResults
@@ -332,6 +562,12 @@ export default function AttendanceImportModal({
         ) {
           return true;
         }
+        if (
+          editingCell?.bucket === 'matched' &&
+          matchedReassignments[editingCell.index] === employee.id
+        ) {
+          return true;
+        }
         return false;
       })
       .map((employee) => ({
@@ -344,6 +580,7 @@ export default function AttendanceImportModal({
     editingCell,
     reviewOverrides,
     rejectedAssignments,
+    matchedReassignments,
   ]);
 
   function rememberEmployeeLabel(
@@ -384,6 +621,17 @@ export default function AttendanceImportModal({
     }, 300);
   }
 
+  function clearMissingResolution(employeeId: string): void {
+    setMissingResolutions((prev) => {
+      if (!(employeeId in prev)) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[employeeId];
+      return next;
+    });
+  }
+
   function applyReviewOverride(rowIndex: number, employeeId: string): void {
     const employee = employeeSearchResults.find((row) => row.id === employeeId);
     if (employee) {
@@ -391,6 +639,7 @@ export default function AttendanceImportModal({
     }
     setReviewOverrides((prev) => ({ ...prev, [rowIndex]: employeeId }));
     setReviewSelections((prev) => ({ ...prev, [rowIndex]: true }));
+    clearMissingResolution(employeeId);
     setEditingCell(null);
     setEmployeeSearchResults([]);
   }
@@ -404,8 +653,72 @@ export default function AttendanceImportModal({
       rememberEmployeeLabel(employee);
     }
     setRejectedAssignments((prev) => ({ ...prev, [rowIndex]: employeeId }));
+    clearMissingResolution(employeeId);
     setEditingCell(null);
     setEmployeeSearchResults([]);
+  }
+
+  function applyMatchedReassignment(
+    rowIndex: number,
+    employeeId: string,
+  ): void {
+    const employee = employeeSearchResults.find((row) => row.id === employeeId);
+    if (employee) {
+      rememberEmployeeLabel(employee);
+    }
+    setMatchedReassignments((prev) => ({ ...prev, [rowIndex]: employeeId }));
+    clearMissingResolution(employeeId);
+    setEditingCell(null);
+    setEmployeeSearchResults([]);
+  }
+
+  /**
+   * Keeps one attendance row for this ERP employee and drops the others from
+   * that claim (review unchecked, rejected assignment cleared, matched excluded).
+   */
+  function chooseDuplicateWinner(employeeId: string, winnerKey: string): void {
+    const group = duplicateMatchGroups.find(
+      (item) => item.employeeId === employeeId,
+    );
+    if (!group) {
+      return;
+    }
+    setDuplicateWinners((prev) => ({ ...prev, [employeeId]: winnerKey }));
+
+    const nextReviewSelections = { ...reviewSelections };
+    const nextRejected = { ...rejectedAssignments };
+    const nextMatchedReassignments = { ...matchedReassignments };
+    let reviewChanged = false;
+    let rejectedChanged = false;
+    let matchedChanged = false;
+
+    for (const claim of group.claims) {
+      const key = claimKey(claim.bucket, claim.index);
+      if (key === winnerKey) {
+        if (claim.bucket === 'matched' && nextMatchedReassignments[claim.index]) {
+          delete nextMatchedReassignments[claim.index];
+          matchedChanged = true;
+        }
+        continue;
+      }
+      if (claim.bucket === 'review') {
+        nextReviewSelections[claim.index] = false;
+        reviewChanged = true;
+      } else if (claim.bucket === 'rejected') {
+        delete nextRejected[claim.index];
+        rejectedChanged = true;
+      }
+    }
+
+    if (reviewChanged) {
+      setReviewSelections(nextReviewSelections);
+    }
+    if (rejectedChanged) {
+      setRejectedAssignments(nextRejected);
+    }
+    if (matchedChanged) {
+      setMatchedReassignments(nextMatchedReassignments);
+    }
   }
 
   async function handleFileSelected(file: File): Promise<void> {
@@ -421,6 +734,8 @@ export default function AttendanceImportModal({
       setReviewSelections(initial);
       setReviewOverrides({});
       setRejectedAssignments({});
+      setDuplicateWinners({});
+      setMatchedReassignments({});
       // Still not enrolled from an earlier month → pre-select Needs enrolment.
       setMissingResolutions(
         Object.fromEntries(
@@ -486,6 +801,12 @@ export default function AttendanceImportModal({
     if (!preview) {
       return;
     }
+    if (unresolvedDuplicateCount > 0) {
+      setErrorMessage(
+        t('pages.hr.attendance.importModal.duplicateMatchUnresolved'),
+      );
+      return;
+    }
     setErrorMessage(null);
     setConfirming(true);
     try {
@@ -494,6 +815,11 @@ export default function AttendanceImportModal({
         .map(([idx]) => Number(idx));
 
       const manualAssignments: ManualAssignmentDto[] = [
+        ...Object.entries(matchedReassignments).map(([idx, employeeId]) => ({
+          rowIndex: Number(idx),
+          bucket: 'matched' as const,
+          employeeId,
+        })),
         ...Object.entries(reviewOverrides).map(([idx, employeeId]) => ({
           rowIndex: Number(idx),
           bucket: 'review' as const,
@@ -539,6 +865,7 @@ export default function AttendanceImportModal({
         previewToken: preview.previewToken,
         overwrite,
         confirmedReviewIndices,
+        excludedMatchedIndices: [...excludedMatchedIndices],
         manualAssignments,
         ignoredRows,
         missingEmployeeActions,
@@ -1072,7 +1399,31 @@ export default function AttendanceImportModal({
       ignoredIndex: index,
     }),
   );
-  const missingRows: MissingRow[] = preview?.missingFromAttendance ?? [];
+  /**
+   * Hide employees who were assigned from Not Matched / Review / matched
+   * reassignment — they are now covered by an attendance-file row.
+   */
+  const employeesCoveredByFileAssignment = useMemo(() => {
+    const ids = new Set<string>();
+    for (const employeeId of Object.values(rejectedAssignments)) {
+      ids.add(employeeId);
+    }
+    for (const employeeId of Object.values(matchedReassignments)) {
+      ids.add(employeeId);
+    }
+    for (const employeeId of Object.values(reviewOverrides)) {
+      ids.add(employeeId);
+    }
+    return ids;
+  }, [rejectedAssignments, matchedReassignments, reviewOverrides]);
+
+  const missingRows: MissingRow[] = useMemo(
+    () =>
+      (preview?.missingFromAttendance ?? []).filter(
+        (row) => !employeesCoveredByFileAssignment.has(row.id),
+      ),
+    [preview?.missingFromAttendance, employeesCoveredByFileAssignment],
+  );
 
   const collapseItems = preview
     ? [
@@ -1352,7 +1703,7 @@ export default function AttendanceImportModal({
     <Button
       type="primary"
       loading={confirming}
-      disabled={!preview || confirming}
+      disabled={!preview || confirming || unresolvedDuplicateCount > 0}
       onClick={
         preview?.alreadyImported
           ? undefined
@@ -1407,7 +1758,7 @@ export default function AttendanceImportModal({
               okText={t('pages.hr.attendance.importModal.replaceConfirm')}
               cancelText={t('common.cancel')}
               onConfirm={() => void runConfirm(true)}
-              disabled={confirming}
+              disabled={confirming || unresolvedDuplicateCount > 0}
             >
               {confirmButton}
             </Popconfirm>
@@ -1550,6 +1901,148 @@ export default function AttendanceImportModal({
               </p>
               <span className="erp-users-id-chip">{preview.fileName}</span>
             </div>
+
+            {duplicateMatchGroups.length > 0 ? (
+              <div className="erp-notice erp-notice--warning">
+                <span className="erp-notice-chip" aria-hidden>
+                  <ExclamationCircleOutlined />
+                </span>
+                <div className="erp-notice-body space-y-3">
+                  <div>
+                    <p className="erp-notice-title">
+                      {t('pages.hr.attendance.importModal.duplicateMatchTitle')}
+                    </p>
+                    <p className="erp-notice-description m-0">
+                      {t('pages.hr.attendance.importModal.duplicateMatchBody')}
+                    </p>
+                  </div>
+                  {duplicateMatchGroups.map((group) => {
+                    const winner = duplicateWinners[group.employeeId];
+                    return (
+                      <div
+                        key={group.employeeId}
+                        className="rounded-lg border border-amber-200/80 bg-white/70 p-3"
+                      >
+                        <p className="m-0 mb-2 text-[13px] font-semibold text-slate-900">
+                          {group.employeeName}
+                          {group.employeeErpId
+                            ? ` (${group.employeeErpId})`
+                            : ''}
+                        </p>
+                        <Radio.Group
+                          className="flex w-full flex-col gap-2"
+                          value={winner}
+                          onChange={(event) => {
+                            chooseDuplicateWinner(
+                              group.employeeId,
+                              String(event.target.value),
+                            );
+                          }}
+                        >
+                          {group.claims.map((claim) => {
+                            const key = claimKey(claim.bucket, claim.index);
+                            const isLoserMatched =
+                              claim.bucket === 'matched' &&
+                              Boolean(winner) &&
+                              winner !== key;
+                            const bucketLabel =
+                              claim.bucket === 'matched'
+                                ? t(
+                                    'pages.hr.attendance.importModal.matchedSection',
+                                  )
+                                : claim.bucket === 'review'
+                                  ? t(
+                                      'pages.hr.attendance.importModal.reviewSection',
+                                    )
+                                  : t(
+                                      'pages.hr.attendance.importModal.rejectedSection',
+                                    );
+                            return (
+                              <div key={key} className="flex flex-col gap-1">
+                                <Radio value={key}>
+                                  <span className="text-[13px] text-slate-800">
+                                    {claim.attendanceName}
+                                    {claim.attendanceId &&
+                                    claim.attendanceId !== '-'
+                                      ? ` · ${claim.attendanceId}`
+                                      : ''}
+                                    <span className="text-slate-500">
+                                      {' '}
+                                      · {bucketLabel}
+                                    </span>
+                                  </span>
+                                </Radio>
+                                {isLoserMatched ? (
+                                  <div className="ms-6">
+                                    {editingCell?.bucket === 'matched' &&
+                                    editingCell.index === claim.index ? (
+                                      renderEmployeeSelect((employeeId) =>
+                                        applyMatchedReassignment(
+                                          claim.index,
+                                          employeeId,
+                                        ),
+                                      )
+                                    ) : matchedReassignments[claim.index] ? (
+                                      <span className="inline-flex items-center gap-2 text-[12px] text-slate-700">
+                                        {t(
+                                          'pages.hr.attendance.importModal.assignedTo',
+                                          {
+                                            name:
+                                              employeeLabels[
+                                                matchedReassignments[
+                                                  claim.index
+                                                ]
+                                              ]?.name ??
+                                              matchedReassignments[claim.index],
+                                          },
+                                        )}
+                                        <Button
+                                          type="link"
+                                          size="small"
+                                          className="!px-0"
+                                          onClick={() => {
+                                            setEmployeeSearchResults([]);
+                                            setEditingCell({
+                                              bucket: 'matched',
+                                              index: claim.index,
+                                            });
+                                          }}
+                                        >
+                                          {t(
+                                            'pages.hr.attendance.importModal.changeEmployee',
+                                          )}
+                                        </Button>
+                                      </span>
+                                    ) : (
+                                      <Button
+                                        type="link"
+                                        size="small"
+                                        className="!px-0"
+                                        onClick={() => {
+                                          setEmployeeSearchResults([]);
+                                          setEditingCell({
+                                            bucket: 'matched',
+                                            index: claim.index,
+                                          });
+                                        }}
+                                      >
+                                        {t(
+                                          'pages.hr.attendance.importModal.duplicateMatchReassign',
+                                        )}
+                                      </Button>
+                                    )}
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </Radio.Group>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
 
             <Collapse
               key={preview.previewToken}

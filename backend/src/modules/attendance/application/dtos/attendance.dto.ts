@@ -26,17 +26,20 @@ import {
 } from 'class-validator';
 
 export class ManualAssignmentDto {
-  @ApiProperty({ description: 'Zero-based index into the review or rejected array' })
+  @ApiProperty({
+    description:
+      'Zero-based index into the matched, review, or rejected preview array',
+  })
   @IsInt()
   @Min(0)
   rowIndex!: number;
 
   @ApiProperty({
     description: 'Which preview bucket this row is in',
-    enum: ['review', 'rejected'],
+    enum: ['matched', 'review', 'rejected'],
   })
-  @IsIn(['review', 'rejected'])
-  bucket!: 'review' | 'rejected';
+  @IsIn(['matched', 'review', 'rejected'])
+  bucket!: 'matched' | 'review' | 'rejected';
 
   @ApiProperty({ description: 'ERP user id to assign this attendance row to' })
   @IsUUID()
@@ -91,6 +94,16 @@ export class ConfirmAttendanceImportDto {
   @IsArray()
   @IsInt({ each: true })
   confirmedReviewIndices?: number[];
+
+  @ApiPropertyOptional({
+    type: [Number],
+    description:
+      'Matched-bucket row indices to skip when the same ERP employee was matched more than once and HR kept another row',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  excludedMatchedIndices?: number[];
 
   @ApiPropertyOptional({
     type: [ManualAssignmentDto],
