@@ -5374,6 +5374,7 @@ export class AttendanceService
         nationality: true,
         attendanceMode: true,
         employmentDate: true,
+        isActive: true,
       },
     });
     if (!employee) {
