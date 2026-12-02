@@ -18,6 +18,8 @@ import {
   type MenuProps,
 } from 'antd';
 import {
+  CaretDownOutlined,
+  CaretUpOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
   DeleteOutlined,
@@ -109,26 +111,99 @@ function netSalaryValue(row: EmployeeContractListItem): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-/** Sorts by net salary; contracts without a figure always go last. */
-function sortByNetSalary(
+type ContractSortColumn =
+  | 'employee'
+  | 'startDate'
+  | 'endDate'
+  | 'netSalary';
+
+/** Null / empty values always sort after real values. */
+function compareNullableNumber(
+  left: number | null,
+  right: number | null,
+  direction: number,
+): number {
+  if (left === null && right === null) {
+    return 0;
+  }
+  if (left === null) {
+    return 1;
+  }
+  if (right === null) {
+    return -1;
+  }
+  return direction * (left - right);
+}
+
+function compareNullableString(
+  left: string | null | undefined,
+  right: string | null | undefined,
+  direction: number,
+): number {
+  const a = left?.trim() ? left : null;
+  const b = right?.trim() ? right : null;
+  if (a === null && b === null) {
+    return 0;
+  }
+  if (a === null) {
+    return 1;
+  }
+  if (b === null) {
+    return -1;
+  }
+  return direction * a.localeCompare(b, undefined, { sensitivity: 'base' });
+}
+
+function sortContracts(
   rows: EmployeeContractListItem[],
+  column: ContractSortColumn,
   order: Exclude<SortOrder, null>,
 ): EmployeeContractListItem[] {
   const direction = order === 'ascend' ? 1 : -1;
   return [...rows].sort((a, b) => {
-    const left = netSalaryValue(a);
-    const right = netSalaryValue(b);
-    if (left === null && right === null) {
-      return 0;
+    switch (column) {
+      case 'employee':
+        return compareNullableString(
+          formatEmployeeContractEmployeeName(a.employee),
+          formatEmployeeContractEmployeeName(b.employee),
+          direction,
+        );
+      case 'startDate':
+        return compareNullableString(a.startDate, b.startDate, direction);
+      case 'endDate':
+        return compareNullableString(a.endDate, b.endDate, direction);
+      case 'netSalary':
+        return compareNullableNumber(
+          netSalaryValue(a),
+          netSalaryValue(b),
+          direction,
+        );
+      default: {
+        const _exhaustive: never = column;
+        return _exhaustive;
+      }
     }
-    if (left === null) {
-      return 1;
-    }
-    if (right === null) {
-      return -1;
-    }
-    return direction * (left - right);
   });
+}
+
+function isContractSortColumn(value: unknown): value is ContractSortColumn {
+  return (
+    value === 'employee' ||
+    value === 'startDate' ||
+    value === 'endDate' ||
+    value === 'netSalary'
+  );
+}
+
+/** Ascend → descend → clear (matches Ant Design column sort cycling). */
+function nextSortOrder(current: SortOrder): SortOrder {
+  if (current === 'ascend') {
+    return 'descend';
+  }
+  if (current === 'descend') {
+    return null;
+  }
+  return 'ascend';
 }
 
 function ContractStat({
@@ -185,7 +260,8 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
   const [revealedNetIds, setRevealedNetIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [salarySortOrder, setSalarySortOrder] = useState<SortOrder>(null);
+  const [sortColumn, setSortColumn] = useState<ContractSortColumn | null>(null);
+  const [sortOrder, setSortOrder] = useState<SortOrder>(null);
   const { params, resetPage, bindMeta } = useTablePagination(10);
   const deleteMutation = useDeleteEmployeeContractRecord();
   const importPreview = useEmployeeContractImportPreview();
@@ -299,10 +375,16 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
       employeeId: canViewTeam ? employeeId : undefined,
       endWindow,
     });
-    // A chosen salary sort wins; it is applied before pagination so it orders
-    // the whole filtered list, not just the visible page.
-    if (canViewContractSalary && salarySortOrder) {
-      return sortByNetSalary(rows, salarySortOrder);
+    // Explicit column sort wins; applied before pagination so it orders the
+    // whole filtered list, not just the visible page.
+    if (sortColumn && sortOrder) {
+      if (sortColumn === 'netSalary' && !canViewContractSalary) {
+        // Fall through — salary column is hidden without permission.
+      } else if (sortColumn === 'employee' && !canViewTeam) {
+        // Fall through — employee column is hidden on "my contracts".
+      } else {
+        return sortContracts(rows, sortColumn, sortOrder);
+      }
     }
     if (!endWindow) {
       return rows;
@@ -322,7 +404,8 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
     canViewTeam,
     endWindow,
     canViewContractSalary,
-    salarySortOrder,
+    sortColumn,
+    sortOrder,
   ]);
 
   /** Ids in the current filtered list that have a net figure to reveal. */
@@ -349,6 +432,25 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
       return new Set(revealableNetIds);
     });
   }, [revealableNetIds]);
+
+  /**
+   * Net salary cannot use Ant Design's built-in `sorter` — that wires onClick on
+   * the whole `<th>`, so the reveal eye never receives a usable click. Sort is
+   * cycled from a dedicated control in the title instead.
+   */
+  const cycleNetSalarySort = useCallback((): void => {
+    if (sortColumn === 'netSalary') {
+      const next = nextSortOrder(sortOrder);
+      setSortOrder(next);
+      if (!next) {
+        setSortColumn(null);
+      }
+    } else {
+      setSortColumn('netSalary');
+      setSortOrder('ascend');
+    }
+    resetPage();
+  }, [sortColumn, sortOrder, resetPage]);
 
   const meta: PaginationMeta = useMemo(() => {
     const total = filtered.length;
@@ -449,6 +551,9 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
               key: 'employee',
               width: 280,
               responsive: ['md'] as const,
+              sorter: true,
+              sortOrder: sortColumn === 'employee' ? sortOrder : null,
+              showSorterTooltip: false,
               render: (_: unknown, row: EmployeeContractListItem) => (
                 <div className="min-w-0">
                   <p className="erp-users-cell-strong m-0 whitespace-normal break-words">
@@ -481,6 +586,9 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
         dataIndex: 'startDate',
         key: 'startDate',
         width: 120,
+        sorter: true,
+        sortOrder: sortColumn === 'startDate' ? sortOrder : null,
+        showSorterTooltip: false,
         render: (value: string, row: EmployeeContractListItem) => (
           <Tooltip
             title={t('hr.table.contractSignedOn', {
@@ -497,8 +605,37 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
         ? [
             {
               title: (
-                <span className="inline-flex items-center gap-1">
-                  {t('hr.table.netSalary')}
+                <span className="inline-flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-inherit text-inherit"
+                    onClick={cycleNetSalarySort}
+                    aria-label={t('hr.table.netSalary')}
+                  >
+                    {t('hr.table.netSalary')}
+                    <span
+                      className="ant-table-column-sorter ant-table-column-sorter-full"
+                      aria-hidden
+                    >
+                      <span className="ant-table-column-sorter-inner">
+                        <CaretUpOutlined
+                          className={`ant-table-column-sorter-up${
+                            sortColumn === 'netSalary' && sortOrder === 'ascend'
+                              ? ' active'
+                              : ''
+                          }`}
+                        />
+                        <CaretDownOutlined
+                          className={`ant-table-column-sorter-down${
+                            sortColumn === 'netSalary' &&
+                            sortOrder === 'descend'
+                              ? ' active'
+                              : ''
+                          }`}
+                        />
+                      </span>
+                    </span>
+                  </button>
                   <Tooltip
                     title={
                       allNetsRevealed
@@ -522,20 +659,14 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
                           : t('hr.table.contractShowAmounts')
                       }
                       aria-pressed={allNetsRevealed}
-                      onClick={(event) => {
-                        // Keep the click from also toggling the column sort.
-                        event.stopPropagation();
-                        toggleRevealAllNets();
-                      }}
+                      onClick={toggleRevealAllNets}
                     />
                   </Tooltip>
                 </span>
               ),
               key: 'netSalary',
-              width: 220,
-              sorter: true,
-              sortOrder: salarySortOrder,
-              showSorterTooltip: false,
+              width: 230,
+              // No `sorter: true` — Ant Design would bind sort to the whole th.
               render: (_: unknown, row: EmployeeContractListItem) => {
                 const amount = netSalaryValue(row);
                 if (amount === null) {
@@ -576,7 +707,7 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
                       {overrideLabel ? (
                         <Tooltip title={overrideLabel}>
                           <Tag
-                            bordered={false}
+                            variant="filled"
                             className="erp-users-cell-sub !mt-1 !me-0 max-w-full truncate !text-xs"
                           >
                             {overrideLabel}
@@ -616,6 +747,9 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
         key: 'endDate',
         width: 120,
         responsive: ['md'],
+        sorter: true,
+        sortOrder: sortColumn === 'endDate' ? sortOrder : null,
+        showSorterTooltip: false,
         render: (value: string | undefined) => (
           <span className="erp-users-cell-sub">
             {value ? formatProjectDate(value) : t('hr.labels.openEnded')}
@@ -673,9 +807,11 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
       canViewContractSalary,
       revealedNetIds,
       allNetsRevealed,
-      salarySortOrder,
+      sortColumn,
+      sortOrder,
       toggleRevealNet,
       toggleRevealAllNets,
+      cycleNetSalarySort,
       t,
     ],
   );
@@ -907,9 +1043,16 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
               if (extra.action !== 'sort') {
                 return;
               }
-              // Sorting is client-side (see `filtered`); only one column sorts.
+              // Sorting is client-side (see `filtered`); only one column at a time.
               const active = Array.isArray(sorter) ? sorter[0] : sorter;
-              setSalarySortOrder(active?.order ?? null);
+              const key = active?.columnKey ?? active?.field;
+              if (active?.order && isContractSortColumn(key)) {
+                setSortColumn(key);
+                setSortOrder(active.order);
+              } else {
+                setSortColumn(null);
+                setSortOrder(null);
+              }
               resetPage();
             }}
             onRow={(row) => ({
