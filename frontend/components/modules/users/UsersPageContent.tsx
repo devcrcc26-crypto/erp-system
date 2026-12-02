@@ -40,6 +40,7 @@ import {
   PrinterOutlined,
   ReloadOutlined,
   SearchOutlined,
+  LogoutOutlined,
   UserDeleteOutlined,
   UserOutlined,
   WarningOutlined,
@@ -409,9 +410,11 @@ export default function UsersPageContent(): React.ReactNode {
     let activeCount = 0;
     let pendingCount = 0;
     let inactiveCount = 0;
+    let separatedCount = 0;
     for (const user of scoped) {
       // Separated employees are not “inactive accounts” — they have left.
       if (user.employmentStatus === 'SEPARATED') {
+        separatedCount += 1;
         continue;
       }
       if (
@@ -432,6 +435,7 @@ export default function UsersPageContent(): React.ReactNode {
       activeCount,
       pendingCount,
       inactiveCount,
+      separatedCount,
     };
   }, [
     allUsers,
@@ -985,6 +989,12 @@ export default function UsersPageContent(): React.ReactNode {
             value={userStats.inactiveCount}
             accent="slate"
             icon={<UserDeleteOutlined />}
+          />
+          <UserStat
+            label={t('users.stats.separated')}
+            value={userStats.separatedCount}
+            accent="slate"
+            icon={<LogoutOutlined />}
           />
         </div>
       </section>

@@ -3721,7 +3721,8 @@
       "total": "Total Employees",
       "active": "Active",
       "pending": "Pending Activation",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "separated": "Separated"
     },
     "exportTable": {
       "phone": "Phone",
