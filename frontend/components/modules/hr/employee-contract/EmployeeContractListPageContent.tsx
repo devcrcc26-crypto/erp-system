@@ -4,7 +4,7 @@ import '@/components/modules/users/employees-v2.css';
 import './contracts-v2.css';
 import { accent } from '@/lib/theme/accent';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
@@ -62,7 +62,6 @@ import {
 } from '@/lib/query/employee-contract';
 import { useUsersDirectory } from '@/lib/query/users';
 import { formatCurrencyAmount } from '@/lib/utils/expense-claim-display';
-import { useAuthStore } from '@/stores/auth.store';
 import {
   EMPLOYEE_CONTRACT_TYPE_OPTIONS,
   employeeContractStatusVariant,
@@ -97,52 +96,28 @@ const PAGE_ROOT =
   'erp-pro-list-page erp-users-page erp-contract-page erp-employees-v2 erp-contracts-v2 erp-hr-travel-v2';
 
 const MASKED_AMOUNT = '••••';
-const SHOW_SALARY_STORAGE_PREFIX = 'erp.contracts.showSalary.';
 /** Contracts that no longer pay out: amounts render muted. */
 const INACTIVE_CONTRACT_STATUSES: ReadonlySet<EmployeeContractListItem['status']> =
   new Set(['SUPERSEDED', 'TERMINATED', 'EXPIRED']);
 
-function readStoredShowSalary(userId: string): boolean {
-  try {
-    return (
-      window.localStorage.getItem(`${SHOW_SALARY_STORAGE_PREFIX}${userId}`) ===
-      '1'
-    );
-  } catch {
-    return false;
-  }
-}
-
-function writeStoredShowSalary(userId: string, show: boolean): void {
-  try {
-    window.localStorage.setItem(
-      `${SHOW_SALARY_STORAGE_PREFIX}${userId}`,
-      show ? '1' : '0',
-    );
-  } catch {
-    // Storage can be blocked (private mode, quota); the toggle still works
-    // for this session.
-  }
-}
-
-/** Basic salary as a number, or null when absent (omitted by the API). */
-function basicSalaryValue(row: EmployeeContractListItem): number | null {
-  if (row.basicSalary == null || row.basicSalary === '') {
+/** Net salary as a number, or null when absent (omitted by the API). */
+function netSalaryValue(row: EmployeeContractListItem): number | null {
+  if (row.netPay == null) {
     return null;
   }
-  const value = Number(row.basicSalary);
+  const value = Number(row.netPay);
   return Number.isFinite(value) ? value : null;
 }
 
-/** Sorts by basic salary; contracts without a figure always go last. */
-function sortByBasicSalary(
+/** Sorts by net salary; contracts without a figure always go last. */
+function sortByNetSalary(
   rows: EmployeeContractListItem[],
   order: Exclude<SortOrder, null>,
 ): EmployeeContractListItem[] {
   const direction = order === 'ascend' ? 1 : -1;
   return [...rows].sort((a, b) => {
-    const left = basicSalaryValue(a);
-    const right = basicSalaryValue(b);
+    const left = netSalaryValue(a);
+    const right = netSalaryValue(b);
     if (left === null && right === null) {
       return 0;
     }
@@ -206,8 +181,10 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
   // Supervisors read (never change) their reports' contracts.
   const canViewTeam = useCanViewTeam();
   const canViewContractSalary = useCanViewContractSalary();
-  const currentUserId = useAuthStore((state) => state.user?.id);
-  const [showSalary, setShowSalary] = useState(false);
+  /** Per-row reveal for net salary (masked by default). */
+  const [revealedNetIds, setRevealedNetIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [salarySortOrder, setSalarySortOrder] = useState<SortOrder>(null);
   const { params, resetPage, bindMeta } = useTablePagination(10);
   const deleteMutation = useDeleteEmployeeContractRecord();
@@ -229,25 +206,17 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
   const [deletingContract, setDeletingContract] =
     useState<EmployeeContractListItem | null>(null);
 
-  // Amounts default to masked; the choice is remembered per user. Read after
-  // mount so server and client render the same markup.
-  useEffect(() => {
-    if (!canViewContractSalary || !currentUserId) {
-      setShowSalary(false);
-      return;
-    }
-    setShowSalary(readStoredShowSalary(currentUserId));
-  }, [canViewContractSalary, currentUserId]);
-
-  const toggleShowSalary = useCallback((): void => {
-    setShowSalary((current) => {
-      const next = !current;
-      if (currentUserId) {
-        writeStoredShowSalary(currentUserId, next);
+  const toggleRevealNet = useCallback((contractId: string): void => {
+    setRevealedNetIds((current) => {
+      const next = new Set(current);
+      if (next.has(contractId)) {
+        next.delete(contractId);
+      } else {
+        next.add(contractId);
       }
       return next;
     });
-  }, [currentUserId]);
+  }, []);
 
   const contractTypeOptions = useMemo(
     () =>
@@ -333,7 +302,7 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
     // A chosen salary sort wins; it is applied before pagination so it orders
     // the whole filtered list, not just the visible page.
     if (canViewContractSalary && salarySortOrder) {
-      return sortByBasicSalary(rows, salarySortOrder);
+      return sortByNetSalary(rows, salarySortOrder);
     }
     if (!endWindow) {
       return rows;
@@ -502,50 +471,21 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
       ...(canViewContractSalary
         ? [
             {
-              title: (
-                <span className="inline-flex items-center gap-1">
-                  {t('hr.table.basicSalary')}
-                  <Tooltip
-                    title={
-                      showSalary
-                        ? t('hr.table.contractHideAmounts')
-                        : t('hr.table.contractShowAmounts')
-                    }
-                  >
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={
-                        showSalary ? <EyeOutlined /> : <EyeInvisibleOutlined />
-                      }
-                      aria-label={
-                        showSalary
-                          ? t('hr.table.contractHideAmounts')
-                          : t('hr.table.contractShowAmounts')
-                      }
-                      aria-pressed={showSalary}
-                      onClick={(event) => {
-                        // Keep the click from also toggling the column sort.
-                        event.stopPropagation();
-                        toggleShowSalary();
-                      }}
-                    />
-                  </Tooltip>
-                </span>
-              ),
-              key: 'basicSalary',
-              width: 210,
+              title: t('hr.table.netSalary'),
+              key: 'netSalary',
+              width: 220,
               sorter: true,
               sortOrder: salarySortOrder,
               showSorterTooltip: false,
               render: (_: unknown, row: EmployeeContractListItem) => {
-                const amount = basicSalaryValue(row);
+                const amount = netSalaryValue(row);
                 if (amount === null) {
                   return <span className="erp-users-cell-sub">-</span>;
                 }
+                const revealed = revealedNetIds.has(row.id);
                 const currency = row.currency ?? 'ETB';
                 const display = (value: number): string =>
-                  showSalary
+                  revealed
                     ? formatCurrencyAmount(value, currency)
                     : MASKED_AMOUNT;
                 const muted = INACTIVE_CONTRACT_STATUSES.has(row.status);
@@ -556,30 +496,55 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
                       date: formatProjectDate(override.effectiveFrom),
                     })
                   : null;
+                const toggleLabel = revealed
+                  ? t('hr.table.contractHideNet')
+                  : t('hr.table.contractShowNet');
                 return (
-                  <div className="min-w-0">
-                    <p
-                      className={`m-0 ${muted ? 'erp-users-cell-sub' : 'erp-users-cell-strong'}`}
-                    >
-                      {display(amount)}
-                    </p>
-                    {row.packageTotal != null ? (
-                      <p className="erp-users-cell-sub m-0 mt-0.5 text-xs">
-                        {t('hr.table.contractPackageLine', {
-                          amount: display(row.packageTotal),
-                        })}
+                  <div className="flex min-w-0 items-start gap-0.5">
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`m-0 ${muted ? 'erp-users-cell-sub' : 'erp-users-cell-strong'}`}
+                      >
+                        {display(amount)}
                       </p>
-                    ) : null}
-                    {overrideLabel ? (
-                      <Tooltip title={overrideLabel}>
-                        <Tag
-                          bordered={false}
-                          className="erp-users-cell-sub !mt-1 !me-0 max-w-full truncate !text-xs"
-                        >
-                          {overrideLabel}
-                        </Tag>
-                      </Tooltip>
-                    ) : null}
+                      {row.packageTotal != null ? (
+                        <p className="erp-users-cell-sub m-0 mt-0.5 text-xs">
+                          {t('hr.table.contractPackageLine', {
+                            amount: display(row.packageTotal),
+                          })}
+                        </p>
+                      ) : null}
+                      {overrideLabel ? (
+                        <Tooltip title={overrideLabel}>
+                          <Tag
+                            bordered={false}
+                            className="erp-users-cell-sub !mt-1 !me-0 max-w-full truncate !text-xs"
+                          >
+                            {overrideLabel}
+                          </Tag>
+                        </Tooltip>
+                      ) : null}
+                    </div>
+                    <Tooltip title={toggleLabel}>
+                      <Button
+                        type="text"
+                        size="small"
+                        className="!shrink-0"
+                        icon={
+                          revealed ? (
+                            <EyeOutlined />
+                          ) : (
+                            <EyeInvisibleOutlined />
+                          )
+                        }
+                        aria-label={toggleLabel}
+                        aria-pressed={revealed}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleRevealNet(row.id);
+                        }}
+                      />
+                    </Tooltip>
                   </div>
                 );
               },
@@ -647,9 +612,9 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
       canViewHr,
       canViewTeam,
       canViewContractSalary,
-      showSalary,
+      revealedNetIds,
       salarySortOrder,
-      toggleShowSalary,
+      toggleRevealNet,
       t,
     ],
   );

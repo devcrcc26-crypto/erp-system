@@ -60,6 +60,11 @@ export interface EmployeeContractListItem {
    * omitted by the API unless the user holds contracts.view_salary.
    */
   packageTotal?: number | null;
+  /**
+   * Normal-month net (0 absent / 0 OT) from the payroll calculator.
+   * Omitted without contracts.view_salary; null when basic is unset.
+   */
+  netPay?: number | null;
   /** Salary override in force today; omitted without contracts.view_salary. */
   activeSalaryOverride?: EmployeeContractSalaryOverride | null;
   probationEndDate?: string | null;

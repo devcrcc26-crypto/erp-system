@@ -1101,6 +1101,10 @@ export class EmployeeContractService {
                 today,
               )
             : new Map<string, { amount: number; effectiveFrom: Date }>();
+        // One policy snapshot for the page: net pay matches a normal-month preview.
+        const policy = canViewSalary
+            ? await loadPolicySnapshot(this.prisma, companyId, today)
+            : null;
 
         // Current contract per employee = covering today, latest startDate wins.
         const currentContractIdByEmployee = new Map<string, string>();
@@ -1139,6 +1143,26 @@ export class EmployeeContractService {
                 const netBonus = this.asMoney(response.monthlyNetBonus);
                 response.packageTotal =
                     Math.round((basic + transport + bonus + netBonus) * 100) / 100;
+                // Null basic → no computable net (same rule as the basic column).
+                if (response.basicSalary == null || policy == null) {
+                    response.netPay = null;
+                } else {
+                    const calc = this.payrollCalc.calculate({
+                        basicSalary: basic,
+                        transportAllowance: transport,
+                        monthlyBonus: bonus,
+                        bonusTopUp: 0,
+                        contractNetBonus: netBonus,
+                        netTopUp: 0,
+                        payrollDays: 30,
+                        overtimeHours: ZERO_OT,
+                        taxableThreshold: DEFAULT_TAXABLE_THRESHOLD,
+                        pensionApplicable: row.pensionApplicable ?? true,
+                        taxApplicable: row.taxApplicable ?? true,
+                        policy,
+                    });
+                    response.netPay = calc.netPay;
+                }
                 const isCurrent =
                     currentContractIdByEmployee.get(row.employeeId) === row.id;
                 const override = isCurrent
@@ -1239,6 +1263,7 @@ export class EmployeeContractService {
 
         if (!includeSalary) {
             delete result.packageTotal;
+            delete result.netPay;
             delete result.activeSalaryOverride;
         }
 

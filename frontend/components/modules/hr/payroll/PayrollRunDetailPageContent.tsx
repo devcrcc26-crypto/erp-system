@@ -131,6 +131,18 @@ type ConfirmAction =
   | 'withdraw'
   | 'cancel';
 
+interface ContractLine {
+  key: string;
+  label: string;
+  title: string;
+  days: number;
+  basic: number;
+  earned: number;
+  ot: number;
+  transport: number;
+  bonus: number;
+}
+
 function MoneyCell({
   value,
   strong,
@@ -150,16 +162,39 @@ function MoneyCell({
   );
 }
 
-interface ContractLine {
-  key: string;
-  label: string;
-  title: string;
-  days: number;
-  basic: number;
-  earned: number;
-  ot: number;
-  transport: number;
-  bonus: number;
+/**
+ * Multi-contract entries: one amount per salary period, then the entry total.
+ * Single-contract entries keep the plain total cell.
+ */
+function SplitMoneyCell({
+  lines,
+  field,
+  total,
+}: {
+  lines: ContractLine[] | null | undefined;
+  field: keyof Pick<ContractLine, 'basic' | 'earned' | 'ot' | 'bonus'>;
+  total: number | string;
+}): React.ReactNode {
+  if (!lines || lines.length < 2) {
+    return <MoneyCell value={total} />;
+  }
+  return (
+    <div className="erp-pr-split">
+      {lines.map((line) => (
+        <div key={line.key} className="erp-pr-split-line" title={line.title}>
+          <span className="erp-pr-split-tag">{line.label}</span>
+          <span className="erp-payroll-num">
+            {formatPayrollMoney(line[field], { emptyZero: false })}
+          </span>
+        </div>
+      ))}
+      <div className="erp-pr-split-line erp-pr-split-total">
+        <span className="erp-payroll-num font-semibold">
+          {formatPayrollMoney(total, { emptyZero: false })}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 // Shares are rounded to cents; the last share absorbs the remainder so lines sum to the total.
@@ -886,31 +921,55 @@ export default function PayrollRunDetailPageContent({
         : [
             {
               title: t('hr.payroll.entry.basic'),
-              dataIndex: 'basicSalary' as const,
+              key: 'basicSalary',
               align: 'right' as const,
-              width: 120,
-              render: (v: MoneyField) => <MoneyCell value={v} />,
+              width: 140,
+              render: (_: unknown, row: PayrollEntryDetail) => (
+                <SplitMoneyCell
+                  lines={contractLinesById.get(row.id)}
+                  field="basic"
+                  total={row.basicSalary}
+                />
+              ),
             },
             {
               title: t('hr.payroll.entry.earned'),
-              dataIndex: 'earnedSalary' as const,
+              key: 'earnedSalary',
               align: 'right' as const,
-              width: 120,
-              render: (v: MoneyField) => <MoneyCell value={v} />,
+              width: 140,
+              render: (_: unknown, row: PayrollEntryDetail) => (
+                <SplitMoneyCell
+                  lines={contractLinesById.get(row.id)}
+                  field="earned"
+                  total={row.earnedSalary}
+                />
+              ),
             },
             {
               title: t('hr.payroll.entry.otPay'),
-              dataIndex: 'totalOtPay' as const,
+              key: 'totalOtPay',
               align: 'right' as const,
-              width: 110,
-              render: (v: MoneyField) => <MoneyCell value={v} />,
+              width: 130,
+              render: (_: unknown, row: PayrollEntryDetail) => (
+                <SplitMoneyCell
+                  lines={contractLinesById.get(row.id)}
+                  field="ot"
+                  total={row.totalOtPay}
+                />
+              ),
             },
             {
               title: t('hr.payroll.entry.monthlyBonus'),
-              dataIndex: 'monthlyBonus' as const,
+              key: 'monthlyBonus',
               align: 'right' as const,
-              width: 120,
-              render: (v: MoneyField) => <MoneyCell value={v} />,
+              width: 140,
+              render: (_: unknown, row: PayrollEntryDetail) => (
+                <SplitMoneyCell
+                  lines={contractLinesById.get(row.id)}
+                  field="bonus"
+                  total={row.monthlyBonus}
+                />
+              ),
             },
             {
               title: t('hr.payroll.entry.gross'),
