@@ -5416,7 +5416,11 @@ export class AttendanceService
     );
 
     let employmentEndDate: Date | null = employmentWindow?.end ?? null;
-    if (contracts.length === 0 && !employmentEndDate) {
+    // Only infer an employment end from a past contract when the employee is
+    // already inactive. Active staff with a lapsed contract stay open-ended so
+    // holdover / employmentDate can cover the month (avoids paidDays = 0 while
+    // they still scan).
+    if (contracts.length === 0 && !employmentEndDate && !employee.isActive) {
       const latestEnded = await readDb.employeeContract.findFirst({
         where: {
           companyId,
@@ -6664,9 +6668,15 @@ export class AttendanceService
 
     for (const employee of employees) {
       const overlapping = contractsGrouped.get(employee.id) ?? [];
-      let employmentEndDate: Date | null =
-        windowsByEmployee.get(employee.id)?.end ?? null;
-      if (overlapping.length === 0 && !employmentEndDate) {
+      const coverageWindow = windowsByEmployee.get(employee.id);
+      let employmentEndDate: Date | null = coverageWindow?.end ?? null;
+      // Same rule as month recalc: do not end an open employment window from a
+      // lapsed contract while the person is still in the month's employment span.
+      if (
+        overlapping.length === 0 &&
+        !employmentEndDate &&
+        coverageWindow?.overlapsMonth !== true
+      ) {
         const latestEnded = await this.prisma.employeeContract.findFirst({
           where: {
             companyId,

@@ -125,17 +125,21 @@ export interface HoldoverContractLike {
  * Contract ended without a new one while employment stays open: the person is
  * never auto-separated, so the last contract's terms keep applying until HR
  * renews, converts or separates. Returns the date the contract ended when the
- * holdover applies this month, else null. Legacy users without EmploymentPeriod
- * rows are excluded (their contracts still define employment).
+ * holdover applies this month, else null.
+ *
+ * Applies to EmploymentPeriod users and legacy users (no periods, open
+ * employmentDate window) — otherwise a lapsed contract blanks the whole month
+ * (paidDays = 0) even while they keep scanning.
  */
 export function contractHoldoverEndedOn(
   window: EmploymentWindow | null,
   latest: Pick<HoldoverContractLike, 'endDate' | 'terminatedAt'> | null | undefined,
   monthEnd: Date,
 ): Date | null {
-  if (!window?.fromPeriods || !window.overlapsMonth || !latest) return null;
+  if (!window?.overlapsMonth || !latest) return null;
   if (latest.terminatedAt || !latest.endDate) return null;
   if (latest.endDate.getTime() >= monthEnd.getTime()) return null;
+  // Separated / closed employment that ended with the contract — no holdover.
   if (window.end && window.end.getTime() <= latest.endDate.getTime()) return null;
   return latest.endDate;
 }

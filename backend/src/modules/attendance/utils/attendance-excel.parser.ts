@@ -31,8 +31,12 @@ const SHEET_NAME_PATTERN = /^月度汇总表_(\d{4})(\d{2})\d{2}_\d{8}$/u;
 const INVALID_SHEET_FORMAT_ERROR =
   'Invalid file format: expected sheet name like 月度汇总表_YYYYMMDD_YYYYMMDD';
 
-/** First daily date column (1-based). Columns A–Q are identity + aggregates. */
-const FIRST_DAILY_COLUMN = 18;
+/**
+ * Legacy Deli exports put daily date columns from col 18 (after a long
+ * aggregate block). Newer exports start daily columns earlier (around col 11).
+ * Prefer detecting the first date header; fall back to the legacy index.
+ */
+const LEGACY_FIRST_DAILY_COLUMN = 18;
 
 /** True when the cell text is blank after trim. */
 function isBlank(value: string): boolean {
@@ -195,17 +199,52 @@ function parseSheetPeriod(sheetName: string): { year: number; month: number } {
 }
 
 /**
+ * Finds the first 1-based column whose header parses as a daily date.
+ * Newer Deli exports start around col 11; older ones around col 18.
+ */
+export function findFirstDailyColumn(headerRow: ExcelJS.Row): number {
+  const maxColumn = Math.max(headerRow.cellCount, LEGACY_FIRST_DAILY_COLUMN);
+  for (let col = 1; col <= maxColumn; col += 1) {
+    if (parseDateFromHeader(cellToString(headerRow.getCell(col).value))) {
+      return col;
+    }
+  }
+  return LEGACY_FIRST_DAILY_COLUMN;
+}
+
+/**
+ * Payable hours column: prefer a header containing 计薪时长, else the column
+ * immediately before the first daily date (newer layout).
+ */
+function findPayableHoursColumn(
+  headerRow: ExcelJS.Row,
+  firstDailyColumn: number,
+): number {
+  const scanTo = Math.max(1, firstDailyColumn - 1);
+  for (let col = 1; col <= scanTo; col += 1) {
+    const header = cellToString(headerRow.getCell(col).value).replace(/\s+/g, '');
+    if (header.includes('计薪时长')) {
+      return col;
+    }
+  }
+  // Newer layout: … 实际出勤 | 计薪时长 | 迟到 | 早退 | 旷工 | daily…
+  // Older layout used col 8 for 计薪时长 before a longer aggregate block.
+  return Math.max(1, firstDailyColumn - 4);
+}
+
+/**
  * Builds daily clock pairs from the in-row / out-row for one employee.
  */
 function readDailyData(
   headerRow: ExcelJS.Row,
   inRow: ExcelJS.Row,
   outRow: ExcelJS.Row,
+  firstDailyColumn: number,
 ): AttendanceDailyRaw[] {
   const dailyData: AttendanceDailyRaw[] = [];
   const maxColumn = Math.max(inRow.cellCount, outRow.cellCount, headerRow.cellCount);
 
-  for (let col = FIRST_DAILY_COLUMN; col <= maxColumn; col += 1) {
+  for (let col = firstDailyColumn; col <= maxColumn; col += 1) {
     const headerText = cellToString(headerRow.getCell(col).value);
     const date = parseDateFromHeader(headerText);
     if (!date) {
@@ -249,6 +288,8 @@ export async function parseAttendanceExcel(
 
   const { year, month } = parseSheetPeriod(sheet.name);
   const headerRow = sheet.getRow(2);
+  const firstDailyColumn = findFirstDailyColumn(headerRow);
+  const payableHoursColumn = findPayableHoursColumn(headerRow, firstDailyColumn);
   const rows: AttendanceRawRow[] = [];
 
   // Rows 1–2 are headers. Employee data is paired: clock-in row + clock-out row.
@@ -266,8 +307,8 @@ export async function parseAttendanceExcel(
     rows.push({
       attendanceName: colA.trim(),
       attendanceId: attendanceIdRaw.length > 0 ? attendanceIdRaw : '-',
-      payableHours: cellToNumber(inRow.getCell(8).value),
-      dailyData: readDailyData(headerRow, inRow, outRow),
+      payableHours: cellToNumber(inRow.getCell(payableHoursColumn).value),
+      dailyData: readDailyData(headerRow, inRow, outRow, firstDailyColumn),
     });
 
     rowNumber += 1;

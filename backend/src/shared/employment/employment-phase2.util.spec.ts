@@ -95,7 +95,7 @@ describe('contract ended without a new contract (never auto-separated)', () => {
     expect(result.contracts[0].endDate).toBeNull();
   });
 
-  it('no holdover once separated, when terminated, when renewed, or for legacy users without periods', () => {
+  it('no holdover once separated, when terminated, or when renewed', () => {
     const separated = resolveEmploymentWindow(
       [{ startDate: d(2025, 1, 1), endDate: d(2026, 9, 30) }],
       d(2025, 1, 1),
@@ -106,8 +106,13 @@ describe('contract ended without a new contract (never auto-separated)', () => {
     expect(contractHoldoverEndedOn(openWindow, { ...ended, terminatedAt: d(2026, 9, 30) }, d(2026, 11, 30))).toBeNull();
     // Renewed: the latest contract is the new one, still running.
     expect(contractHoldoverEndedOn(openWindow, { endDate: null, terminatedAt: null }, d(2026, 11, 30))).toBeNull();
+  });
+
+  it('legacy users without EmploymentPeriod rows still get holdover while employed', () => {
     const legacy = resolveEmploymentWindow([], d(2025, 1, 1), 11, 2026);
-    expect(contractHoldoverEndedOn(legacy, ended, d(2026, 11, 30))).toBeNull();
+    expect(contractHoldoverEndedOn(legacy, ended, d(2026, 11, 30))).toEqual(
+      d(2026, 9, 30),
+    );
   });
 
   it('separation later in the month caps the held-over contract at the leaving date', () => {
