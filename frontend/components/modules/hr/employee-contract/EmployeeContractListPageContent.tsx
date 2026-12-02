@@ -325,6 +325,31 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
     salarySortOrder,
   ]);
 
+  /** Ids in the current filtered list that have a net figure to reveal. */
+  const revealableNetIds = useMemo(
+    () =>
+      filtered
+        .filter((row) => netSalaryValue(row) != null)
+        .map((row) => row.id),
+    [filtered],
+  );
+
+  const allNetsRevealed =
+    revealableNetIds.length > 0 &&
+    revealableNetIds.every((id) => revealedNetIds.has(id));
+
+  const toggleRevealAllNets = useCallback((): void => {
+    setRevealedNetIds((current) => {
+      const allShown =
+        revealableNetIds.length > 0 &&
+        revealableNetIds.every((id) => current.has(id));
+      if (allShown) {
+        return new Set();
+      }
+      return new Set(revealableNetIds);
+    });
+  }, [revealableNetIds]);
+
   const meta: PaginationMeta = useMemo(() => {
     const total = filtered.length;
     const limit = params.limit ?? 10;
@@ -471,7 +496,41 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
       ...(canViewContractSalary
         ? [
             {
-              title: t('hr.table.netSalary'),
+              title: (
+                <span className="inline-flex items-center gap-1">
+                  {t('hr.table.netSalary')}
+                  <Tooltip
+                    title={
+                      allNetsRevealed
+                        ? t('hr.table.contractHideAmounts')
+                        : t('hr.table.contractShowAmounts')
+                    }
+                  >
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={
+                        allNetsRevealed ? (
+                          <EyeOutlined />
+                        ) : (
+                          <EyeInvisibleOutlined />
+                        )
+                      }
+                      aria-label={
+                        allNetsRevealed
+                          ? t('hr.table.contractHideAmounts')
+                          : t('hr.table.contractShowAmounts')
+                      }
+                      aria-pressed={allNetsRevealed}
+                      onClick={(event) => {
+                        // Keep the click from also toggling the column sort.
+                        event.stopPropagation();
+                        toggleRevealAllNets();
+                      }}
+                    />
+                  </Tooltip>
+                </span>
+              ),
               key: 'netSalary',
               width: 220,
               sorter: true,
@@ -613,8 +672,10 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
       canViewTeam,
       canViewContractSalary,
       revealedNetIds,
+      allNetsRevealed,
       salarySortOrder,
       toggleRevealNet,
+      toggleRevealAllNets,
       t,
     ],
   );
