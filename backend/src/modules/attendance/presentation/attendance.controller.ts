@@ -2,22 +2,30 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiConsumes,
   ApiOperation,
+  ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -46,6 +54,19 @@ import {
   RemoveFieldMovementDraftDayDto,
 } from '../application/dtos/attendance.dto';
 import {
+  ATTENDANCE_REVIEW_RECORD_TYPES,
+  type AttendanceReviewPreviewResult,
+  type AttendanceReviewRecordResult,
+  type AttendanceReviewRecordType,
+  type AttendanceReviewRemoveResult,
+  type AttendanceReviewUpdateResult,
+  CreateAttendanceReviewRecordsDto,
+  PreviewAttendanceReviewRecordsDto,
+  RemoveAttendanceReviewRecordDto,
+  UpdateAttendanceReviewRecordDto,
+} from '../application/dtos/attendance-review-recording.dto';
+import { AttendanceReviewRecordingService } from '../application/services/attendance-review-recording.service';
+import {
   AttendanceEmployeeSearchResult,
   AwaitingEnrolmentEmployee,
   AttendanceImportSummary,
@@ -53,12 +74,68 @@ import {
   AttendanceService,
 } from '../application/services/attendance.service';
 
+/**
+ * Coerces multipart form fields into CreateAttendanceReviewRecordsDto shape.
+ * Prefer a single `payload` JSON string; otherwise parses array fields sent as JSON strings.
+ */
+function normalizeAttendanceReviewRecordBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  if (typeof body.payload === 'string') {
+    try {
+      return JSON.parse(body.payload) as Record<string, unknown>;
+    } catch {
+      throw new BadRequestException('Invalid payload JSON');
+    }
+  }
+  const next: Record<string, unknown> = { ...body };
+  delete next.files;
+  delete next.payload;
+  for (const key of ['employeeIds', 'dates'] as const) {
+    if (typeof next[key] === 'string') {
+      try {
+        next[key] = JSON.parse(next[key]) as unknown;
+      } catch {
+        throw new BadRequestException(`Invalid ${key} JSON`);
+      }
+    }
+  }
+  return next;
+}
+
+async function parseCreateAttendanceReviewRecordsDto(
+  body: Record<string, unknown>,
+): Promise<CreateAttendanceReviewRecordsDto> {
+  const dto = plainToInstance(
+    CreateAttendanceReviewRecordsDto,
+    normalizeAttendanceReviewRecordBody(body),
+  );
+  const errors = await validate(dto, {
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  });
+  if (errors.length > 0) {
+    throw new BadRequestException({
+      message: 'Validation failed',
+      details: errors.map((error) => ({
+        property: error.property,
+        constraints: error.constraints,
+        children: error.children,
+      })),
+    });
+  }
+  return dto;
+}
+
 @ApiTags('HR Attendance')
 @ApiBearerAuth()
 @UseGuards(PermissionsGuard)
 @Controller('hr/attendance')
 export class AttendanceController {
-  constructor(private readonly attendanceService: AttendanceService) {}
+  constructor(
+    private readonly attendanceService: AttendanceService,
+    private readonly reviewRecordingService: AttendanceReviewRecordingService,
+  ) {}
 
   @Post('import/preview')
   @RequireAnyPermission({ module: 'attendance', action: 'create' })
@@ -285,6 +362,122 @@ export class AttendanceController {
     @Body() dto: CorrectDailyLogDto,
   ): Promise<unknown> {
     return this.attendanceService.correctDailyLog(dto, companyId, user.userId);
+  }
+
+  @Post('review/:month/:year/records/preview')
+  @HttpCode(HttpStatus.OK)
+  @RequireAnyPermission({ module: 'attendance', action: 'edit' })
+  @ApiOperation({
+    summary:
+      'Dry-run recording leave / field movement / work from home / site assignment from the attendance review (no writes)',
+  })
+  previewReviewRecords(
+    @CurrentCompany() companyId: string,
+    @Param('month', ParseIntPipe) month: number,
+    @Param('year', ParseIntPipe) year: number,
+    @Body() dto: PreviewAttendanceReviewRecordsDto,
+  ): Promise<AttendanceReviewPreviewResult> {
+    return this.reviewRecordingService.preview(month, year, dto, companyId);
+  }
+
+  @Post('review/:month/:year/records')
+  @RequireAnyPermission({ module: 'attendance', action: 'edit' })
+  @ApiOperation({
+    summary:
+      'Record leave / field movement / work from home / site assignment on behalf of employees (all-or-nothing)',
+  })
+  @ApiConsumes('multipart/form-data', 'application/json')
+  @ApiBody({
+    schema: {
+      oneOf: [
+        { $ref: '#/components/schemas/CreateAttendanceReviewRecordsDto' },
+        {
+          type: 'object',
+          required: ['payload'],
+          properties: {
+            payload: {
+              type: 'string',
+              description: 'JSON string of CreateAttendanceReviewRecordsDto',
+            },
+            files: {
+              type: 'array',
+              items: { type: 'string', format: 'binary' },
+            },
+          },
+        },
+      ],
+    },
+  })
+  @UseInterceptors(FilesInterceptor('files', 10, { storage: memoryStorage() }))
+  async recordReviewRecords(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentCompany() companyId: string,
+    @Param('month', ParseIntPipe) month: number,
+    @Param('year', ParseIntPipe) year: number,
+    @Body() body: Record<string, unknown>,
+    @UploadedFiles() files?: Express.Multer.File[],
+  ): Promise<AttendanceReviewRecordResult> {
+    const dto = await parseCreateAttendanceReviewRecordsDto(body);
+    return this.reviewRecordingService.record(
+      month,
+      year,
+      dto,
+      companyId,
+      user.userId,
+      files ?? [],
+    );
+  }
+
+  @Patch('review/records/:type/:id')
+  @RequireAnyPermission({ module: 'attendance', action: 'edit' })
+  @ApiOperation({ summary: 'Edit a record created from the attendance review' })
+  @ApiParam({ name: 'type', enum: ATTENDANCE_REVIEW_RECORD_TYPES })
+  updateReviewRecord(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentCompany() companyId: string,
+    @Param('type') type: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateAttendanceReviewRecordDto,
+  ): Promise<AttendanceReviewUpdateResult> {
+    this.assertPathMatchesBody(type, id, dto);
+    return this.reviewRecordingService.update(dto, companyId, user.userId);
+  }
+
+  @Delete('review/records/:type/:id')
+  @RequireAnyPermission({ module: 'attendance', action: 'edit' })
+  @ApiOperation({
+    summary: 'Remove a record created from the attendance review',
+  })
+  @ApiParam({ name: 'type', enum: ATTENDANCE_REVIEW_RECORD_TYPES })
+  removeReviewRecord(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentCompany() companyId: string,
+    @Param('type') type: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RemoveAttendanceReviewRecordDto,
+  ): Promise<AttendanceReviewRemoveResult> {
+    this.assertPathMatchesBody(type, id, dto);
+    return this.reviewRecordingService.remove(dto, companyId, user.userId);
+  }
+
+  /** The path is the resource address; the body must agree with it. */
+  private assertPathMatchesBody(
+    type: string,
+    id: string,
+    dto: { type: AttendanceReviewRecordType; id: string },
+  ): void {
+    if (
+      !(ATTENDANCE_REVIEW_RECORD_TYPES as readonly string[]).includes(type)
+    ) {
+      throw new BadRequestException(
+        `type must be one of: ${ATTENDANCE_REVIEW_RECORD_TYPES.join(', ')}`,
+      );
+    }
+    if (dto.type !== type || dto.id !== id) {
+      throw new BadRequestException(
+        'Request body type and id must match the URL',
+      );
+    }
   }
 
   @Get('scan-reviews')

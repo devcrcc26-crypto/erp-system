@@ -79,6 +79,9 @@ interface WorkFromHomeFormData {
 
 type ApplyDayResult = 'applied' | 'covered' | 'conflict';
 
+/** `work_from_home_day.source` value for days recorded by HR from an attendance review. */
+const ATTENDANCE_REVIEW_SOURCE = 'ATTENDANCE_REVIEW';
+
 const OPEN_WFH_STATUSES: ApprovalRequestStatus[] = [
   ApprovalRequestStatus.PENDING,
   ApprovalRequestStatus.SUBMITTED,
@@ -375,6 +378,164 @@ export class WorkFromHomeDayService
       days: dates.length,
     });
     return dates.length === 1 ? created[0] : { created: created.length, days: created };
+  }
+
+  /**
+   * Adds employees to work-from-home days on behalf of an HR attendance review.
+   * Per date: no active day -> a new EMPLOYEES day is created; an EMPLOYEES day
+   * has the employees merged in (and is tagged ATTENDANCE_REVIEW when untagged);
+   * an ALL / DEPARTMENTS day is a conflict. Conflicts are checked for every date
+   * before anything is written. Attendance is NOT recalculated here - the
+   * caller recalculates per employee.
+   */
+  async applyEmployeesFromAttendanceReview(input: {
+    companyId: string;
+    actorUserId: string;
+    employeeIds: string[];
+    dates: Date[];
+    reason: string;
+  }): Promise<{ dayIds: string[] }> {
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new BadRequestException('A reason is required');
+    }
+    const employeeIds = [...new Set(input.employeeIds)];
+    if (employeeIds.length === 0) {
+      throw new BadRequestException('Select at least one employee');
+    }
+    const dates = [
+      ...new Map(input.dates.map((date) => [date.getTime(), date])).values(),
+    ].sort((a, b) => a.getTime() - b.getTime());
+    if (dates.length === 0) {
+      throw new BadRequestException('Select at least one date');
+    }
+
+    await this.assertHrProcessEmployees(employeeIds, input.companyId);
+    for (const employeeId of employeeIds) {
+      await assertWithinEmploymentWindow(this.prisma, employeeId, dates);
+    }
+
+    const existingDays = await this.prisma.workFromHomeDay.findMany({
+      where: activeOnly({ companyId: input.companyId, date: { in: dates } }),
+    });
+    const existingByDate = new Map(
+      existingDays.map((day) => [day.date.getTime(), day]),
+    );
+    for (const day of existingDays) {
+      if (day.scope === WorkFromHomeScope.ALL) {
+        throw new ConflictException(
+          `${day.date.toISOString().slice(0, 10)} is already company-wide work-from-home`,
+        );
+      }
+      if (day.scope === WorkFromHomeScope.DEPARTMENTS) {
+        throw new ConflictException(
+          `${day.date.toISOString().slice(0, 10)} already has a department-scoped work-from-home day. Ask HR to edit it.`,
+        );
+      }
+    }
+
+    try {
+      const dayIds = await this.prisma.$transaction(async (tx) => {
+        const ids: string[] = [];
+        for (const date of dates) {
+          const existing = existingByDate.get(date.getTime());
+          if (!existing) {
+            const created = await tx.workFromHomeDay.create({
+              data: {
+                id: randomUUID(),
+                companyId: input.companyId,
+                date,
+                reason,
+                scope: WorkFromHomeScope.EMPLOYEES,
+                departmentIds: [],
+                employeeIds,
+                createdFromAttendanceImport: false,
+                source: ATTENDANCE_REVIEW_SOURCE,
+                createdBy: input.actorUserId,
+                updatedBy: input.actorUserId,
+              },
+              select: { id: true },
+            });
+            ids.push(created.id);
+            continue;
+          }
+          const updated = await tx.workFromHomeDay.update({
+            where: { id: existing.id },
+            data: {
+              employeeIds: [
+                ...new Set([...existing.employeeIds, ...employeeIds]),
+              ],
+              ...(existing.source == null
+                ? { source: ATTENDANCE_REVIEW_SOURCE }
+                : {}),
+              updatedBy: input.actorUserId,
+            },
+            select: { id: true },
+          });
+          ids.push(updated.id);
+        }
+        return ids;
+      });
+      return { dayIds };
+    } catch (error: unknown) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'A work-from-home day was created for one of these dates meanwhile. Try again.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Takes one employee off a work-from-home day that was created by an HR
+   * attendance review (source ATTENDANCE_REVIEW). A day left with nobody is
+   * soft-deleted. Attendance is NOT recalculated here - the caller does it.
+   */
+  async removeEmployeeFromAttendanceReviewDay(input: {
+    dayId: string;
+    companyId: string;
+    actorUserId: string;
+    employeeId: string;
+    reason: string;
+  }): Promise<void> {
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new BadRequestException('A reason is required');
+    }
+    const day = await this.findOrThrow(input.dayId, input.companyId);
+    if (day.source !== ATTENDANCE_REVIEW_SOURCE) {
+      throw new BadRequestException(
+        'Only work from home recorded from an attendance review can be removed here',
+      );
+    }
+    if (
+      day.scope !== WorkFromHomeScope.EMPLOYEES ||
+      !day.employeeIds.includes(input.employeeId)
+    ) {
+      throw new NotFoundException(
+        'The employee is not on this work-from-home day',
+      );
+    }
+
+    const remaining = day.employeeIds.filter((id) => id !== input.employeeId);
+    await this.prisma.workFromHomeDay.update({
+      where: { id: day.id },
+      data:
+        remaining.length > 0
+          ? { employeeIds: remaining, updatedBy: input.actorUserId }
+          : {
+              deletedAt: new Date(),
+              deletedBy: input.actorUserId,
+              updatedBy: input.actorUserId,
+            },
+    });
+    this.logger.log(
+      `WFH day ${day.id} (${day.date.toISOString().slice(0, 10)}): attendance-review removal of employee ${input.employeeId} by ${input.actorUserId}: ${reason}`,
+    );
   }
 
   private async createOrMergeOneDay(input: {

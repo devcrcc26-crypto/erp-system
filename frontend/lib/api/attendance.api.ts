@@ -1,4 +1,5 @@
 import {
+  apiDelete,
   apiGet,
   apiGetPaginated,
   apiPatch,
@@ -6,6 +7,14 @@ import {
   apiPostForm,
 } from '@/lib/api/client';
 import type {
+  AttendanceReviewPreviewResult,
+  AttendanceReviewRecordResult,
+  AttendanceReviewRecordsBody,
+  AttendanceReviewRecordType,
+  AttendanceReviewRemoveResult,
+  AttendanceReviewUpdateResult,
+  RemoveAttendanceReviewRecordBody,
+  UpdateAttendanceReviewRecordBody,
   AttendanceEmployeeSearchResult,
   AwaitingEnrolmentEmployee,
   EmployeeFlaggedDaysResponse,
@@ -294,6 +303,76 @@ export async function getEmployeeAttendanceDailyLogs(
 ): Promise<EmployeeDailyLogsResponse> {
   return apiGet<EmployeeDailyLogsResponse>(
     `${ATTENDANCE_PATH}/${employeeId}/month/${month}/year/${year}/daily-logs`,
+  );
+}
+
+/**
+ * Record leave / field movement / work from home / site assignment on behalf
+ * of employees from the attendance review (all-or-nothing).
+ */
+export async function createAttendanceReviewRecords(
+  month: number,
+  year: number,
+  body: AttendanceReviewRecordsBody,
+  files?: File[],
+): Promise<AttendanceReviewRecordResult> {
+  if (files && files.length > 0) {
+    const formData = new FormData();
+    formData.append('payload', JSON.stringify(body));
+    for (const file of files) {
+      formData.append('files', file);
+    }
+    return apiPostForm<AttendanceReviewRecordResult>(
+      `${ATTENDANCE_PATH}/review/${month}/${year}/records`,
+      formData,
+    );
+  }
+  return apiPost<AttendanceReviewRecordResult>(
+    `${ATTENDANCE_PATH}/review/${month}/${year}/records`,
+    body,
+  );
+}
+
+/**
+ * Dry-run of createAttendanceReviewRecords: failures, balance impact, no writes.
+ */
+export async function previewAttendanceReviewRecords(
+  month: number,
+  year: number,
+  body: AttendanceReviewRecordsBody,
+): Promise<AttendanceReviewPreviewResult> {
+  return apiPost<AttendanceReviewPreviewResult>(
+    `${ATTENDANCE_PATH}/review/${month}/${year}/records/preview`,
+    body,
+  );
+}
+
+/**
+ * Edit one record created from the attendance review.
+ */
+export async function updateAttendanceReviewRecord(
+  type: AttendanceReviewRecordType,
+  id: string,
+  body: UpdateAttendanceReviewRecordBody,
+): Promise<AttendanceReviewUpdateResult> {
+  return apiPatch<AttendanceReviewUpdateResult>(
+    `${ATTENDANCE_PATH}/review/records/${type}/${id}`,
+    body,
+  );
+}
+
+/**
+ * Remove (cancel) one record created from the attendance review. The body
+ * (type, id, reason) is sent as the DELETE payload.
+ */
+export async function removeAttendanceReviewRecord(
+  type: AttendanceReviewRecordType,
+  id: string,
+  body: RemoveAttendanceReviewRecordBody,
+): Promise<AttendanceReviewRemoveResult> {
+  return apiDelete<AttendanceReviewRemoveResult>(
+    `${ATTENDANCE_PATH}/review/records/${type}/${id}`,
+    { data: body },
   );
 }
 

@@ -450,3 +450,250 @@
 .erp-att-import-v2 .erp-data-table .ant-table {
   background: transparent;
 }
+
+/* ©¤©¤ Record on behalf (attendance review) ©¤©¤
+ * Chrome stays neutral; colour only on type icons. Classes are global because
+ * the modal and dropdown menus render in portals outside .erp-attendance-v2.
+ */
+.erp-att-rec-icon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+}
+
+.erp-att-rec-icon--LEAVE {
+  color: #7c3aed;
+}
+
+.erp-att-rec-icon--FIELD_MOVEMENT {
+  color: #d97706;
+}
+
+.erp-att-rec-icon--WORK_FROM_HOME {
+  color: #0891b2;
+}
+
+.erp-att-rec-icon--SITE_ASSIGNMENT {
+  color: #2f54eb;
+}
+
+.erp-att-rec-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.erp-att-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--erp-n-50, #f8fafc);
+  color: var(--erp-n-800, #1e293b);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-att-rec-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--erp-n-50, #f8fafc);
+  cursor: pointer;
+}
+
+.erp-att-rec-icon-btn:hover {
+  background: var(--erp-n-150, #e2e8f0);
+}
+
+.erp-att-rec-icon-btn:focus-visible {
+  outline: 2px solid var(--erp-accent, #f47b20);
+  outline-offset: 1px;
+}
+
+.erp-att-rec-icon-static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  opacity: 0.55;
+}
+
+.erp-att-rec-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 20px;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+}
+
+.erp-att-rec-legend-title {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.erp-att-rec-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.erp-att-filter-checks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+}
+
+.erp-att-record-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--erp-n-50, #f8fafc);
+}
+
+.erp-att-record-toolbar-count {
+  color: var(--erp-n-800, #1e293b);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.erp-att-record-modal .erp-att-record-meta,
+.erp-att-record-modal .erp-att-record-days {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.erp-att-record-modal .erp-att-record-meta-label {
+  display: block;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.erp-att-record-modal .erp-att-record-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.erp-att-record-modal .erp-att-record-daylist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.erp-att-record-modal .erp-att-record-hint {
+  margin: 0 0 12px;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.erp-att-record-modal .erp-att-record-hint--warn {
+  color: #ba7517;
+}
+
+.erp-att-record-modal .erp-att-record-balance {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--erp-n-50, #f8fafc);
+}
+
+.erp-att-record-modal .erp-att-record-balance-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-att-record-modal .erp-att-record-balance-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.erp-att-record-modal .erp-att-record-balance-emp {
+  color: var(--erp-n-600, #475569);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.erp-att-record-modal .erp-att-record-balance-bad {
+  color: #d32f2f;
+  font-weight: 600;
+}
+
+.erp-att-record-modal .erp-att-record-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+  color: var(--erp-n-900, #0f172a);
+  font-size: 13px;
+}
+
+.erp-att-record-modal .erp-att-record-summary .erp-att-record-hint {
+  margin: 0;
+}
+
+.erp-att-record-modal .erp-att-record-checking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+}
+
+.erp-att-record-modal .erp-att-record-failures {
+  max-height: 160px;
+  margin: 0;
+  padding-left: 18px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+
+.erp-att-record-modal .erp-att-record-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.erp-att-record-modal .erp-att-record-detail-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+}
+
+.erp-att-record-modal .erp-att-record-detail-row dt {
+  color: var(--erp-n-600, #475569);
+}
+
+.erp-att-record-modal .erp-att-record-detail-row dd {
+  margin: 0;
+  color: var(--erp-n-900, #0f172a);
+  word-break: break-word;
+}

@@ -101,6 +101,9 @@ const DETAIL_INCLUDE = {
 
 const SITE_ASSIGNMENT_ACTIVE_EVENT = 'SITE_ASSIGNMENT_ACTIVE';
 
+/** `site_assignment.source` value for assignments recorded by HR from an attendance review. */
+const ATTENDANCE_REVIEW_SOURCE = 'ATTENDANCE_REVIEW';
+
 interface SubmitAuthorization {
   actorUserId: string;
   attributedSupervisorId: string;
@@ -169,6 +172,138 @@ export class SiteAssignmentService
       auth,
     );
     return this.getDetail(recordId, companyId, actorUserId);
+  }
+
+  /**
+   * HR attendance review: creates an immediately APPROVED site assignment
+   * (source ATTENDANCE_REVIEW) for an employee. The caller has already verified
+   * the actor's attendance permission, so the supervisor / on-behalf rules of
+   * `submitRequest` do not apply. No employee notification and no on-behalf
+   * audit are written here - the review orchestrator does both once.
+   */
+  async createApprovedFromAttendanceReview(input: {
+    companyId: string;
+    actorUserId: string;
+    employeeId: string;
+    siteName: string;
+    projectName?: string | null;
+    projectId?: string | null;
+    startDate: Date;
+    endDate: Date;
+    reason: string;
+  }): Promise<{ id: string; requestNumber: string }> {
+    const { companyId, actorUserId, employeeId, startDate, endDate } = input;
+    if (employeeId === actorUserId) {
+      throw new ForbiddenException(
+        'You cannot record a site assignment for yourself',
+      );
+    }
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new BadRequestException('A reason is required');
+    }
+    const siteName = input.siteName.trim();
+    if (!siteName) {
+      throw new BadRequestException('Site name is required');
+    }
+    try {
+      validateSiteAssignmentDateOrder(startDate, endDate);
+    } catch (error: unknown) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Invalid dates',
+      );
+    }
+
+    const employee = await this.prisma.user.findFirst({
+      where: activeOnly({ id: employeeId, companyId, isActive: true }),
+      select: { id: true },
+    });
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+
+    let projectId: string | null = null;
+    let projectName = input.projectName?.trim() || null;
+    if (input.projectId) {
+      const project = await this.prisma.project.findFirst({
+        where: activeOnly({ id: input.projectId, companyId }),
+        select: { id: true, name: true },
+      });
+      if (!project) {
+        throw new NotFoundException('Project not found');
+      }
+      projectId = project.id;
+      projectName = projectName ?? project.name;
+    }
+
+    const backdating = await this.backdatingPolicy.validateSubmissionDates({
+      companyId,
+      actorUserId,
+      targetEmployeeId: employeeId,
+      dates: eachDay(startDate, endDate).map((day) => day.date),
+      lateReason: reason,
+      actorKind: 'HR_ON_BEHALF',
+    });
+    await this.assertNoOverlap(employeeId, companyId, startDate, endDate);
+    await this.dayCoverage.assertUncovered(
+      companyId,
+      employeeId,
+      eachDay(startDate, endDate),
+      ['LEAVE', 'WORK_FROM_HOME', 'FIELD_MOVEMENT'],
+    );
+
+    const now = new Date();
+    const id = randomUUID();
+    const requestNumber = await this.nextSiteAssignmentNumber();
+    const row = await this.prisma.siteAssignment.create({
+      data: {
+        id,
+        companyId,
+        requestNumber,
+        employeeId,
+        siteName,
+        projectName,
+        projectId,
+        startDate,
+        endDate,
+        reason,
+        isLateSubmission: backdating.isLateSubmission,
+        lateReason: backdating.lateReason,
+        status: SiteAssignmentStatus.APPROVED,
+        approvalRequestId: null,
+        submittedAt: now,
+        completedAt: now,
+        createdFromAttendanceImport: false,
+        source: ATTENDANCE_REVIEW_SOURCE,
+        crewId: null,
+        createdBy: actorUserId,
+        updatedBy: actorUserId,
+      },
+    });
+
+    await this.applyApprovedSideEffects(row);
+
+    await this.writeAudit(
+      companyId,
+      actorUserId,
+      'approve',
+      id,
+      requestNumber,
+      null,
+      {
+        employeeId,
+        siteName,
+        projectName,
+        projectId,
+        startDate: formatDateOnly(startDate),
+        endDate: formatDateOnly(endDate),
+        status: SiteAssignmentStatus.APPROVED,
+        source: ATTENDANCE_REVIEW_SOURCE,
+        autoApproved: true,
+      },
+    );
+
+    return { id, requestNumber };
   }
 
   /**
@@ -720,6 +855,53 @@ export class SiteAssignmentService
     if (!row) {
       throw new NotFoundException('Site assignment not found');
     }
+
+    await this.cancelApprovedRow(row, companyId, userId, reason);
+
+    return this.getDetail(id, companyId, userId);
+  }
+
+  /**
+   * HR attendance review: cancels an approved assignment that the review
+   * created (source ATTENDANCE_REVIEW). The caller has already verified the
+   * actor's attendance permission.
+   */
+  async cancelApprovedFromAttendanceReview(input: {
+    id: string;
+    companyId: string;
+    actorUserId: string;
+    reason: string;
+  }): Promise<void> {
+    const row = await this.prisma.siteAssignment.findFirst({
+      where: activeOnly({ id: input.id, companyId: input.companyId }),
+    });
+    if (!row) {
+      throw new NotFoundException('Site assignment not found');
+    }
+    if (row.source !== ATTENDANCE_REVIEW_SOURCE) {
+      throw new BadRequestException(
+        'Only site assignments recorded from an attendance review can be removed here',
+      );
+    }
+
+    await this.cancelApprovedRow(
+      row,
+      input.companyId,
+      input.actorUserId,
+      input.reason,
+    );
+  }
+
+  /**
+   * Shared cancel of an APPROVED assignment: status, attendance recalculation,
+   * overtime sync and audit. Permission checks are the caller's job.
+   */
+  private async cancelApprovedRow(
+    row: Prisma.SiteAssignmentGetPayload<object>,
+    companyId: string,
+    userId: string,
+    reason: string,
+  ): Promise<void> {
     if (row.status !== SiteAssignmentStatus.APPROVED) {
       throw new BadRequestException(
         'Only approved site assignments can be cancelled by HR',
@@ -771,8 +953,6 @@ export class SiteAssignmentService
         overtimeFlagged: overtime.submitted,
       },
     );
-
-    return this.getDetail(id, companyId, userId);
   }
 
   /**

@@ -680,6 +680,8 @@ export class OnBehalfService {
     recordId: string;
     recordReference?: string;
     autoApproveTier?: boolean;
+    /** Optional origin tag (e.g. attendance_review) stored on the audit afterValue. */
+    source?: string;
   }): Promise<void> {
     if (input.employeeId === input.actorUserId) {
       return;
@@ -713,6 +715,7 @@ export class OnBehalfService {
         autoApproveTier:
           input.autoApproveTier === true &&
           isOnBehalfAutoApproveAllowed(input.moduleCode),
+        ...(input.source ? { source: input.source } : {}),
       },
     });
   }

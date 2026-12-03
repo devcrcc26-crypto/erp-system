@@ -1,3 +1,5 @@
+import type { LeaveType } from '@/lib/api/leave.types';
+
 export type MatchConfidence =
   | 'IDENTITY'
   | 'ID_MATCH'
@@ -489,6 +491,144 @@ export interface EmployeeDailyLogsResponse
     department?: { id: string; name: string } | null;
   };
   dailyLogs: AttendanceDailyLog[];
+  /** Approved records HR created from the review, one entry per covered day. */
+  reviewCoverage?: AttendanceReviewCoverageItem[];
+}
+
+export type AttendanceReviewRecordType =
+  | 'LEAVE'
+  | 'FIELD_MOVEMENT'
+  | 'WORK_FROM_HOME'
+  | 'SITE_ASSIGNMENT';
+
+export type AttendanceReviewDayPortion = 'FULL' | 'MORNING' | 'AFTERNOON';
+
+/** Body of create / preview (mirrors backend CreateAttendanceReviewRecordsDto). */
+export interface AttendanceReviewRecordsBody {
+  type: AttendanceReviewRecordType;
+  employeeIds: string[];
+  /** YYYY-MM-DD list. Use this OR dateFrom/dateTo. */
+  dates?: string[];
+  dateFrom?: string;
+  dateTo?: string;
+  reason: string;
+  leaveType?: LeaveType;
+  dayPortion?: AttendanceReviewDayPortion;
+  fieldMovementReason?: FieldMovementReason;
+  destination?: string;
+  departureTime?: string;
+  returnTime?: string;
+  notes?: string;
+  siteName?: string;
+  projectName?: string;
+  projectId?: string;
+}
+
+/** Body of an edit (backend UpdateAttendanceReviewRecordDto). */
+export interface UpdateAttendanceReviewRecordBody
+  extends Omit<AttendanceReviewRecordsBody, 'employeeIds'> {
+  id: string;
+  /** Required for WORK_FROM_HOME. */
+  employeeId?: string;
+}
+
+/** Body of a remove (backend RemoveAttendanceReviewRecordDto). */
+export interface RemoveAttendanceReviewRecordBody {
+  type: AttendanceReviewRecordType;
+  id: string;
+  /** Required for WORK_FROM_HOME. */
+  employeeId?: string;
+  reason: string;
+}
+
+export interface AttendanceReviewFailure {
+  employeeNumber: string;
+  /** YYYY-MM-DD */
+  date: string;
+  message: string;
+}
+
+export interface AttendanceReviewCreatedRecord {
+  type: AttendanceReviewRecordType;
+  recordId: string;
+  requestNumber: string | null;
+  employeeId: string;
+  employeeNumber: string;
+  dates: string[];
+}
+
+export interface AttendanceReviewRecordResult {
+  success: boolean;
+  created: AttendanceReviewCreatedRecord[];
+  failures: AttendanceReviewFailure[];
+  payrollWarning: boolean;
+  warnings: string[];
+}
+
+export interface AttendanceReviewBalanceImpact {
+  employeeId: string;
+  employeeNumber: string;
+  balanceLeaveType: LeaveType;
+  affectsBalance: boolean;
+  days: number;
+  years: Array<{
+    year: number;
+    leaveYearStart: string;
+    leaveYearEnd: string;
+    requestedDays: number;
+    remainingBefore: number;
+    remainingAfter: number;
+  }>;
+}
+
+export interface AttendanceReviewPreviewResult {
+  success: boolean;
+  failures: AttendanceReviewFailure[];
+  balanceImpacts: AttendanceReviewBalanceImpact[];
+  warnings: string[];
+}
+
+export interface AttendanceReviewUpdateResult {
+  type: AttendanceReviewRecordType;
+  record: AttendanceReviewCreatedRecord;
+  payrollWarning: boolean;
+  warnings: string[];
+}
+
+export interface AttendanceReviewRemoveResult {
+  type: AttendanceReviewRecordType;
+  recordId: string;
+  payrollWarning: boolean;
+  warnings: string[];
+}
+
+export interface AttendanceReviewCoverageDetails {
+  reason: string | null;
+  leaveType?: LeaveType;
+  dayPortion?: AttendanceReviewDayPortion;
+  fieldMovementReason?: FieldMovementReason;
+  destination?: string | null;
+  departureTime?: string | null;
+  returnTime?: string | null;
+  notes?: string | null;
+  siteName?: string;
+  projectName?: string | null;
+  projectId?: string | null;
+}
+
+export interface AttendanceReviewCoverageItem {
+  dailyLogId: string;
+  /** YYYY-MM-DD */
+  date: string;
+  type: AttendanceReviewRecordType;
+  recordId: string;
+  employeeId: string;
+  requestNumber: string | null;
+  label: string;
+  recordFrom: string;
+  recordTo: string;
+  recordDates: string[];
+  details: AttendanceReviewCoverageDetails;
 }
 
 export type FieldMovementReason =

@@ -391,6 +391,8 @@ export default function AttendanceListPageContent(): React.ReactNode {
           month={month}
           year={year}
           canCorrect={false}
+          canEditRecords={false}
+          monthOpen={false}
           onClose={() => setDrawerEmployeeId(undefined)}
         />
       ) : null}

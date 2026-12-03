@@ -4,9 +4,11 @@ import { ApprovalsModule } from '../approvals/approvals.module';
 import { AuditModule } from '../audit/audit.module';
 import { HrSharedModule } from '../hr-shared/hr-shared.module';
 import { OnBehalfModule } from '../on-behalf/on-behalf.module';
+import { SiteAssignmentModule } from '../site-assignment/site-assignment.module';
 import { WorkScheduleModule } from '../work-schedule/work-schedule.module';
 import { AttendanceMatchingService } from './application/services/attendance-matching.service';
 import { AttendancePreviewCache } from './application/services/attendance-preview.cache';
+import { AttendanceReviewRecordingService } from './application/services/attendance-review-recording.service';
 import { AttendanceService } from './application/services/attendance.service';
 import { AttendanceController } from './presentation/attendance.controller';
 
@@ -17,6 +19,7 @@ import { AttendanceController } from './presentation/attendance.controller';
   imports: [
     PrismaModule,
     forwardRef(() => WorkScheduleModule),
+    forwardRef(() => SiteAssignmentModule),
     ApprovalsModule,
     AuditModule,
     HrSharedModule,
@@ -27,7 +30,8 @@ import { AttendanceController } from './presentation/attendance.controller';
     AttendanceService,
     AttendanceMatchingService,
     AttendancePreviewCache,
+    AttendanceReviewRecordingService,
   ],
-  exports: [AttendanceService],
+  exports: [AttendanceService, AttendanceReviewRecordingService],
 })
 export class AttendanceModule {}

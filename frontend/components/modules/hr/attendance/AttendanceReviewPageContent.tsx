@@ -10,6 +10,8 @@ import {
   App,
   Avatar,
   Button,
+  Checkbox,
+  Dropdown,
   Form,
   Input,
   Modal,
@@ -20,12 +22,16 @@ import {
   Tag,
   Tooltip,
 } from 'antd';
+import type { MenuProps } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   CalendarOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
+  DownOutlined,
   EditOutlined,
+  PlusOutlined,
+  SearchOutlined,
   TeamOutlined,
   UnlockOutlined,
   WarningOutlined,
@@ -35,10 +41,20 @@ import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import AttendanceDailyLogsDrawer from '@/components/modules/hr/attendance/AttendanceDailyLogsDrawer';
 import AttendanceMissingScheduleDrawer from '@/components/modules/hr/attendance/AttendanceMissingScheduleDrawer';
+import AttendanceReviewRecordModal, {
+  type ReviewRecordEmployee,
+} from '@/components/modules/hr/attendance/AttendanceReviewRecordModal';
+import {
+  REVIEW_RECORD_TYPES,
+  ReviewRecordTypeIcon,
+} from '@/components/modules/hr/attendance/attendance-review-record-meta';
 import AttendanceScanReviewSection from '@/components/modules/hr/attendance/AttendanceScanReviewSection';
 import DataTable from '@/components/ui/DataTable/DataTable';
 import TableEmptyState from '@/components/ui/TableEmptyState';
-import { useCanViewHr } from '@/hooks/use-auth-capabilities';
+import {
+  useCanEditAttendance,
+  useCanViewAttendance,
+} from '@/hooks/use-auth-capabilities';
 import { useEpcTranslation } from '@/hooks/use-epc-translation';
 import { useIsMdUp } from '@/hooks/useMediaQuery';
 import {
@@ -50,6 +66,7 @@ import type {
   AttendanceImportMissing,
   AttendanceMonthStatus,
   AttendanceRecord,
+  AttendanceReviewRecordType,
 } from '@/lib/api/attendance.types';
 import {
   useApproveAttendanceMonth,
@@ -177,10 +194,23 @@ export default function AttendanceReviewPageContent({
 }: AttendanceReviewPageContentProps): React.ReactNode {
   const { t } = useEpcTranslation();
   const { message, modal } = App.useApp();
-  const canViewHr = useCanViewHr();
+  const canViewAttendance = useCanViewAttendance();
+  const canEditAttendance = useCanEditAttendance();
   const queryClient = useQueryClient();
 
   const [drawerEmployeeId, setDrawerEmployeeId] = useState<string | undefined>();
+  const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
+  const [bulkType, setBulkType] = useState<AttendanceReviewRecordType | null>(
+    null,
+  );
+  const [departmentFilter, setDepartmentFilter] = useState<
+    string | undefined
+  >();
+  const [flagFilter, setFlagFilter] = useState<Array<'absences' | 'flagged'>>(
+    [],
+  );
+  const [search, setSearch] = useState('');
+  const [payrollAttention, setPayrollAttention] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [unlockForm] = Form.useForm<{ unlockReason: string }>();
   const [missingNotes, setMissingNotes] = useState<Record<string, string>>({});
@@ -193,20 +223,24 @@ export default function AttendanceReviewPageContent({
   } | null>(null);
 
   const monthName = t(`hr.months.${month}`);
-  const listQuery = useAttendanceRecordsAll({ month, year }, canViewHr);
-  const approvalQuery = useAttendanceMonthlyApproval(month, year, canViewHr);
+  const listQuery = useAttendanceRecordsAll({ month, year }, canViewAttendance);
+  const approvalQuery = useAttendanceMonthlyApproval(
+    month,
+    year,
+    canViewAttendance,
+  );
   const markReviewed = useMarkAttendanceMonthReviewed();
   const approveMonth = useApproveAttendanceMonth();
   const unlockMonth = useUnlockAttendanceMonth();
 
-  const records = listQuery.data ?? [];
+  const records = useMemo(() => listQuery.data ?? [], [listQuery.data]);
   const approval = approvalQuery.data ?? null;
   const batchId = approval?.importBatchId;
 
   const batchDetailsQuery = useQuery({
     queryKey: ['attendance-import-batch-details', batchId],
     queryFn: () => getAttendanceImportBatchDetails(batchId as string),
-    enabled: Boolean(canViewHr && batchId),
+    enabled: Boolean(canViewAttendance && batchId),
   });
 
   const missingRows = batchDetailsQuery.data?.missing ?? [];
@@ -248,9 +282,63 @@ export default function AttendanceReviewPageContent({
     unlockReason: approval?.unlockReason,
   });
 
-  const canCorrect =
+  const monthOpen =
     approval != null &&
     ['PENDING_REVIEW', 'REVIEWED', 'UNLOCKED'].includes(approval.status);
+  const canCorrect = monthOpen && canEditAttendance;
+  /** Adding records on behalf needs attendance.edit and an open month. */
+  const canAddRecords = canCorrect;
+
+  const departmentOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const row of records) {
+      if (row.employee.department) {
+        names.set(row.employee.department.id, row.employee.department.name);
+      }
+    }
+    return [...names.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [records]);
+
+  const visibleRecords = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return records.filter((row) => {
+      if (
+        departmentFilter &&
+        row.employee.department?.id !== departmentFilter
+      ) {
+        return false;
+      }
+      if (flagFilter.includes('absences') && toNumber(row.absentDays) <= 0) {
+        return false;
+      }
+      if (flagFilter.includes('flagged') && toNumber(row.flaggedDays) <= 0) {
+        return false;
+      }
+      if (needle) {
+        const number = row.employee.employeeId?.toLowerCase() ?? '';
+        const name = formatUserName(row.employee).toLowerCase();
+        return number.includes(needle) || name.includes(needle);
+      }
+      return true;
+    });
+  }, [records, departmentFilter, flagFilter, search]);
+
+  const hasActiveFilters =
+    Boolean(departmentFilter) || flagFilter.length > 0 || search.trim() !== '';
+
+  const selectedEmployees = useMemo<ReviewRecordEmployee[]>(
+    () =>
+      records
+        .filter((row) => selectedKeys.includes(row.id))
+        .map((row) => ({
+          id: row.employeeId,
+          employeeNumber: row.employee.employeeId?.trim() || '-',
+          name: formatUserName(row.employee),
+        })),
+    [records, selectedKeys],
+  );
 
   const importedAt = approval?.importBatch?.importedAt
     ? new Date(approval.importBatch.importedAt).toLocaleString()
@@ -350,17 +438,57 @@ export default function AttendanceReviewPageContent({
         },
       },
       {
-        title: t('pages.hr.attendance.columns.leaveDays'),
-        key: 'leaveDays',
-        width: 100,
-        align: 'right',
+        title: t('pages.hr.attendance.review.record.columnRecords'),
+        key: 'records',
+        width: 190,
         render: (_: unknown, row: AttendanceRecord) => {
-          const leaveDays = row.leaveDaysThisMonth ?? 0;
-          if (leaveDays === 0) {
+          const badges: Array<{
+            type: AttendanceReviewRecordType;
+            count: number;
+          }> = [
+            { type: 'LEAVE', count: toNumber(row.leaveDaysThisMonth) },
+            {
+              type: 'SITE_ASSIGNMENT',
+              count: (row.siteDaysThisMonth ?? []).reduce(
+                (sum, entry) => sum + toNumber(entry.days),
+                0,
+              ),
+            },
+            {
+              type: 'WORK_FROM_HOME',
+              count: toNumber(row.workFromHomeDaysThisMonth),
+            },
+            {
+              type: 'FIELD_MOVEMENT',
+              count: toNumber(row.approvedFieldMovementCount),
+            },
+          ];
+          const shown = badges.filter((badge) => badge.count > 0);
+          if (shown.length === 0) {
             return <span className="erp-att-dash">-</span>;
           }
           return (
-            <span className="erp-att-num">{formatNumber(leaveDays)}</span>
+            <div className="erp-att-rec-badges">
+              {shown.map((badge) => {
+                const label = t(
+                  `pages.hr.attendance.review.record.types.${badge.type}`,
+                );
+                return (
+                  <Tooltip
+                    key={badge.type}
+                    title={`${label}: ${formatNumber(badge.count)}`}
+                  >
+                    <span
+                      className="erp-att-rec-badge"
+                      aria-label={`${label}: ${formatNumber(badge.count)}`}
+                    >
+                      <ReviewRecordTypeIcon type={badge.type} />
+                      {formatNumber(badge.count)}
+                    </span>
+                  </Tooltip>
+                );
+              })}
+            </div>
           );
         },
       },
@@ -445,20 +573,6 @@ export default function AttendanceReviewPageContent({
                 </span>
               ) : null}
             </div>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.review.columns.fieldMovements'),
-        key: 'approvedFieldMovements',
-        width: 110,
-        align: 'right',
-        render: (_: unknown, row: AttendanceRecord) => {
-          const value = toNumber(row.approvedFieldMovementCount);
-          return value > 0 ? (
-            <span className="erp-att-num">{value}</span>
-          ) : (
-            <span className="erp-att-dash">-</span>
           );
         },
       },
@@ -550,6 +664,22 @@ export default function AttendanceReviewPageContent({
     0,
   );
 
+  function handleRecordsChanged(info: { payrollWarning: boolean }): void {
+    setSelectedKeys([]);
+    if (info.payrollWarning) {
+      setPayrollAttention(true);
+    }
+  }
+
+  const addRecordMenu: MenuProps = {
+    items: REVIEW_RECORD_TYPES.map((type) => ({
+      key: type,
+      icon: <ReviewRecordTypeIcon type={type} />,
+      label: t(`pages.hr.attendance.review.record.types.${type}`),
+    })),
+    onClick: ({ key }) => setBulkType(key as AttendanceReviewRecordType),
+  };
+
   function handleMarkReviewed(): void {
     if (!approval) {
       return;
@@ -619,7 +749,7 @@ export default function AttendanceReviewPageContent({
     }
   }
 
-  if (!canViewHr) {
+  if (!canViewAttendance) {
     return (
       <div className="erp-pro-list-page erp-users-page erp-employees-v2 erp-attendance-page erp-attendance-review-page erp-attendance-v2">
         <Alert
@@ -804,6 +934,35 @@ export default function AttendanceReviewPageContent({
             title={t('pages.hr.attendance.review.banner.recalcStale')}
           />
         ) : null}
+
+        {approval?.status === 'APPROVED' && canEditAttendance ? (
+          <Alert
+            type="info"
+            showIcon
+            title={t('pages.hr.attendance.review.record.monthLocked')}
+            action={
+              <Button
+                size="small"
+                icon={<UnlockOutlined />}
+                onClick={() => setUnlockOpen(true)}
+              >
+                {t('pages.hr.attendance.review.unlockMonth')}
+              </Button>
+            }
+          />
+        ) : null}
+
+        {payrollAttention ? (
+          <Alert
+            type="warning"
+            showIcon
+            closable
+            icon={<WarningOutlined />}
+            title={t('pages.hr.attendance.review.record.payrollWarningTitle')}
+            description={t('pages.hr.attendance.review.record.payrollWarning')}
+            onClose={() => setPayrollAttention(false)}
+          />
+        ) : null}
       </section>
 
       <section className="erp-employees-hero erp-employees-hero--stats">
@@ -843,18 +1002,129 @@ export default function AttendanceReviewPageContent({
               {t('pages.hr.attendance.listTitle')}
             </h3>
             <span className="erp-users-count-pill">
-              {records.length.toLocaleString()}
+              {visibleRecords.length.toLocaleString()}
             </span>
           </div>
+          {canAddRecords && selectedEmployees.length > 0 ? (
+            <div className="erp-att-record-toolbar" role="toolbar">
+              <span className="erp-att-record-toolbar-count">
+                {t('pages.hr.attendance.review.record.selectedCount', {
+                  count: selectedEmployees.length,
+                })}
+              </span>
+              <Dropdown trigger={['click']} menu={addRecordMenu}>
+                <Button icon={<PlusOutlined />}>
+                  {t('pages.hr.attendance.review.record.addRecordForSelected')}
+                  <DownOutlined className="!text-[10px]" />
+                </Button>
+              </Dropdown>
+              <Button type="text" onClick={() => setSelectedKeys([])}>
+                {t('pages.hr.attendance.review.record.clearSelection')}
+              </Button>
+            </div>
+          ) : null}
         </div>
+
+        <div className="erp-users-filter-bar">
+          <Input
+            allowClear
+            prefix={<SearchOutlined className="erp-users-search-icon" />}
+            placeholder={t(
+              'pages.hr.attendance.review.record.filters.searchPlaceholder',
+            )}
+            aria-label={t(
+              'pages.hr.attendance.review.record.filters.searchPlaceholder',
+            )}
+            className="erp-users-search-input min-w-0"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            className="erp-users-filter-select"
+            placeholder={t(
+              'pages.hr.attendance.review.record.filters.department',
+            )}
+            aria-label={t(
+              'pages.hr.attendance.review.record.filters.department',
+            )}
+            value={departmentFilter}
+            options={departmentOptions}
+            onChange={(value: string | undefined) =>
+              setDepartmentFilter(value)
+            }
+          />
+          <Checkbox.Group
+            className="erp-att-filter-checks"
+            value={flagFilter}
+            onChange={(values) =>
+              setFlagFilter(values as Array<'absences' | 'flagged'>)
+            }
+            options={[
+              {
+                value: 'absences',
+                label: t(
+                  'pages.hr.attendance.review.record.filters.hasAbsences',
+                ),
+              },
+              {
+                value: 'flagged',
+                label: t(
+                  'pages.hr.attendance.review.record.filters.hasFlagged',
+                ),
+              },
+            ]}
+          />
+          {hasActiveFilters ? (
+            <Button
+              type="link"
+              className="!px-1"
+              onClick={() => {
+                setSearch('');
+                setDepartmentFilter(undefined);
+                setFlagFilter([]);
+              }}
+            >
+              {t('pages.hr.attendance.review.record.filters.clear')}
+            </Button>
+          ) : null}
+        </div>
+
+        <div
+          className="erp-att-rec-legend"
+          aria-label={t('pages.hr.attendance.review.record.legend')}
+        >
+          <span className="erp-att-rec-legend-title">
+            {t('pages.hr.attendance.review.record.legend')}
+          </span>
+          {REVIEW_RECORD_TYPES.map((type) => (
+            <span key={type} className="erp-att-rec-legend-item">
+              <ReviewRecordTypeIcon type={type} />
+              {t(`pages.hr.attendance.review.record.types.${type}`)}
+            </span>
+          ))}
+        </div>
+
         <div className="erp-pro-table-card-body">
           <DataTable<AttendanceRecord>
             className="erp-data-table erp-pro-table erp-users-table"
             rowKey="id"
             columns={columns}
-            dataSource={records}
+            dataSource={visibleRecords}
             loading={listQuery.isFetching}
-            scroll={{ x: scrollX }}
+            rowSelection={
+              canAddRecords
+                ? {
+                    selectedRowKeys: selectedKeys,
+                    onChange: (keys) => setSelectedKeys(keys),
+                    columnWidth: 44,
+                    fixed: isMdUp,
+                  }
+                : undefined
+            }
+            scroll={{ x: scrollX + (canAddRecords ? 44 : 0) }}
             locale={{
               emptyText: (
                 <TableEmptyState
@@ -1082,7 +1352,7 @@ export default function AttendanceReviewPageContent({
       <AttendanceScanReviewSection
         month={month}
         year={year}
-        enabled={Boolean(canViewHr && approval)}
+        enabled={Boolean(canViewAttendance && approval)}
       />
 
       <AttendanceDailyLogsDrawer
@@ -1090,8 +1360,24 @@ export default function AttendanceReviewPageContent({
         month={month}
         year={year}
         canCorrect={canCorrect}
+        canEditRecords={canEditAttendance}
+        monthOpen={monthOpen}
+        approvalStatus={approval?.status}
+        onRecordsChanged={handleRecordsChanged}
         onClose={() => setDrawerEmployeeId(undefined)}
       />
+
+      {bulkType ? (
+        <AttendanceReviewRecordModal
+          open
+          recordType={bulkType}
+          month={month}
+          year={year}
+          employees={selectedEmployees}
+          onClose={() => setBulkType(null)}
+          onDone={handleRecordsChanged}
+        />
+      ) : null}
 
       {missingScheduleTarget ? (
         <AttendanceMissingScheduleDrawer

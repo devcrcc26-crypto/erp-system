@@ -54,6 +54,8 @@ import {
   PaginatedResult,
 } from '../../../../shared/utils/pagination.util';
 import { formatUserDisplayName } from '../../../../shared/utils/user-display.util';
+import { eachAddisDateInclusive } from '../../../../shared/utils/addis-calendar-date.util';
+import type { AttendanceReviewCoverageItem } from '../dtos/attendance-review-recording.dto';
 import {
   ApprovalDecisionListener,
   ApprovalFinalDecision,
@@ -169,6 +171,12 @@ import {
 import { AttendancePreviewCache } from './attendance-preview.cache';
 
 const ATTENDANCE_APPROVED_EVENT = 'attendance.month_approved';
+
+/** `field_movement_log.source` value for logs recorded by HR from an attendance review. */
+const ATTENDANCE_REVIEW_SOURCE = 'ATTENDANCE_REVIEW';
+
+/** Minimum length of the explanation HR gives for an attendance-review record. */
+const ATTENDANCE_REVIEW_MIN_EXPLANATION_LENGTH = 5;
 
 const MONTH_NAMES = [
   'January',
@@ -3488,7 +3496,223 @@ export class AttendanceService
       throw new NotFoundException('Attendance record not found');
     }
 
-    return record;
+    const reviewCoverage = await this.loadReviewCoverage(
+      companyId,
+      employeeId,
+      record.dailyLogs.map((log) => ({ id: log.id, date: log.date })),
+    );
+
+    return { ...record, reviewCoverage };
+  }
+
+  /**
+   * Approved records HR created from the attendance review (leave, site
+   * assignment, work from home, field movement) that cover days of the given
+   * daily logs. One item per covered day; the drawer uses it to show icons
+   * and to edit / remove the record.
+   */
+  private async loadReviewCoverage(
+    companyId: string,
+    employeeId: string,
+    logs: ReadonlyArray<{ id: string; date: Date }>,
+  ): Promise<AttendanceReviewCoverageItem[]> {
+    if (logs.length === 0) {
+      return [];
+    }
+    const logIdByDate = new Map(logs.map((log) => [coverDateKey(log.date), log.id]));
+    const times = logs.map((log) => log.date.getTime());
+    const from = new Date(Math.min(...times));
+    const to = new Date(Math.max(...times));
+
+    const [leaves, sites, workFromHomeDays, fieldMovementEntries] =
+      await Promise.all([
+        this.prisma.leaveRequest.findMany({
+          where: {
+            companyId,
+            employeeId,
+            deletedAt: null,
+            status: 'APPROVED',
+            source: ATTENDANCE_REVIEW_SOURCE,
+            periods: {
+              some: { startDate: { lte: to }, endDate: { gte: from } },
+            },
+          },
+          select: {
+            id: true,
+            leaveType: true,
+            requestNumber: true,
+            reason: true,
+            periods: {
+              select: { startDate: true, endDate: true, dayPortion: true },
+              orderBy: { startDate: 'asc' },
+            },
+          },
+        }),
+        this.prisma.siteAssignment.findMany({
+          where: {
+            companyId,
+            employeeId,
+            deletedAt: null,
+            status: 'APPROVED',
+            source: ATTENDANCE_REVIEW_SOURCE,
+            startDate: { lte: to },
+            endDate: { gte: from },
+          },
+          select: {
+            id: true,
+            requestNumber: true,
+            siteName: true,
+            projectName: true,
+            projectId: true,
+            reason: true,
+            startDate: true,
+            endDate: true,
+          },
+        }),
+        this.prisma.workFromHomeDay.findMany({
+          where: {
+            companyId,
+            deletedAt: null,
+            source: ATTENDANCE_REVIEW_SOURCE,
+            employeeIds: { has: employeeId },
+            date: { gte: from, lte: to },
+          },
+          select: { id: true, date: true, reason: true },
+        }),
+        this.prisma.fieldMovementEntry.findMany({
+          where: {
+            date: { gte: from, lte: to },
+            log: {
+              companyId,
+              employeeId,
+              deletedAt: null,
+              status: 'APPROVED',
+              source: ATTENDANCE_REVIEW_SOURCE,
+            },
+          },
+          select: {
+            date: true,
+            reason: true,
+            destination: true,
+            departureTime: true,
+            returnTime: true,
+            notes: true,
+            log: { select: { id: true, requestNumber: true } },
+          },
+          orderBy: { date: 'asc' },
+        }),
+      ]);
+
+    const items: AttendanceReviewCoverageItem[] = [];
+    const push = (
+      key: string,
+      item: Omit<AttendanceReviewCoverageItem, 'dailyLogId' | 'date' | 'employeeId'>,
+    ): void => {
+      const dailyLogId = logIdByDate.get(key);
+      if (dailyLogId) {
+        items.push({ ...item, dailyLogId, date: key, employeeId });
+      }
+    };
+
+    for (const leave of leaves) {
+      const recordDates = leave.periods.flatMap((period) =>
+        eachAddisDateInclusive(period.startDate, period.endDate).map(coverDateKey),
+      );
+      const firstPeriod = leave.periods[0];
+      const portion = firstPeriod?.dayPortion ?? 'FULL';
+      for (const period of leave.periods) {
+        for (const day of eachAddisDateInclusive(period.startDate, period.endDate)) {
+          push(coverDateKey(day), {
+            type: 'LEAVE',
+            recordId: leave.id,
+            requestNumber: leave.requestNumber,
+            label: `${leave.leaveType} leave`,
+            recordFrom: recordDates[0] ?? coverDateKey(period.startDate),
+            recordTo: recordDates[recordDates.length - 1] ?? coverDateKey(period.endDate),
+            recordDates,
+            details: {
+              reason: leave.reason,
+              leaveType: leave.leaveType,
+              dayPortion: portion,
+            },
+          });
+        }
+      }
+    }
+
+    for (const site of sites) {
+      const recordDates = eachAddisDateInclusive(site.startDate, site.endDate).map(
+        coverDateKey,
+      );
+      for (const key of recordDates) {
+        push(key, {
+          type: 'SITE_ASSIGNMENT',
+          recordId: site.id,
+          requestNumber: site.requestNumber,
+          label: `Site: ${site.siteName}`,
+          recordFrom: coverDateKey(site.startDate),
+          recordTo: coverDateKey(site.endDate),
+          recordDates,
+          details: {
+            reason: site.reason,
+            siteName: site.siteName,
+            projectName: site.projectName,
+            projectId: site.projectId,
+          },
+        });
+      }
+    }
+
+    for (const day of workFromHomeDays) {
+      const key = coverDateKey(day.date);
+      push(key, {
+        type: 'WORK_FROM_HOME',
+        recordId: day.id,
+        requestNumber: null,
+        label: 'Work from home',
+        recordFrom: key,
+        recordTo: key,
+        recordDates: [key],
+        details: { reason: day.reason },
+      });
+    }
+
+    const entriesByLog = new Map<string, typeof fieldMovementEntries>();
+    for (const entry of fieldMovementEntries) {
+      const list = entriesByLog.get(entry.log.id) ?? [];
+      list.push(entry);
+      entriesByLog.set(entry.log.id, list);
+    }
+    for (const entries of entriesByLog.values()) {
+      const first = entries[0];
+      if (!first) {
+        continue;
+      }
+      const recordDates = [...new Set(entries.map((entry) => coverDateKey(entry.date)))];
+      for (const entry of entries) {
+        push(coverDateKey(entry.date), {
+          type: 'FIELD_MOVEMENT',
+          recordId: entry.log.id,
+          requestNumber: entry.log.requestNumber,
+          label: entry.destination
+            ? `Field movement: ${entry.destination}`
+            : 'Field movement',
+          recordFrom: recordDates[0] ?? coverDateKey(entry.date),
+          recordTo: recordDates[recordDates.length - 1] ?? coverDateKey(entry.date),
+          recordDates,
+          details: {
+            reason: first.notes,
+            fieldMovementReason: first.reason,
+            destination: first.destination,
+            departureTime: first.departureTime,
+            returnTime: first.returnTime,
+            notes: first.notes,
+          },
+        });
+      }
+    }
+
+    return items.sort((a, b) => a.date.localeCompare(b.date));
   }
 
   /**
@@ -4444,6 +4668,394 @@ export class AttendanceService
     });
 
     return created;
+  }
+
+  /**
+   * HR attendance review: records an already APPROVED field movement log
+   * (source ATTENDANCE_REVIEW, no approval workflow) with one entry per daily
+   * log, all sharing `reasonCode`, and applies the scan corrections straight
+   * away. `applyFieldMovementCorrections` recalculates the employee's month.
+   * The caller has already verified the actor's attendance permission.
+   */
+  async createApprovedFieldMovementFromAttendanceReview(input: {
+    companyId: string;
+    actorUserId: string;
+    employeeId: string;
+    month: number;
+    year: number;
+    reasonCode: FieldMovementReason;
+    destination?: string;
+    departureTime?: string;
+    returnTime?: string;
+    notes?: string;
+    dailyLogIds: string[];
+    explanation: string;
+  }): Promise<{ logId: string; requestNumber: string }> {
+    const { companyId, actorUserId, employeeId } = input;
+    const explanation = input.explanation.trim();
+    if (explanation.length < ATTENDANCE_REVIEW_MIN_EXPLANATION_LENGTH) {
+      throw new BadRequestException(
+        `An explanation of at least ${ATTENDANCE_REVIEW_MIN_EXPLANATION_LENGTH} characters is required`,
+      );
+    }
+    const dailyLogIds = [...new Set(input.dailyLogIds)];
+    if (dailyLogIds.length === 0) {
+      throw new BadRequestException('Select at least one day');
+    }
+
+    await this.onBehalfService.assertTakesPartInHrProcesses(
+      employeeId,
+      companyId,
+    );
+
+    const dailyLogs = await this.prisma.attendanceDailyLog.findMany({
+      where: { id: { in: dailyLogIds } },
+      include: {
+        record: {
+          select: { employeeId: true, companyId: true, month: true, year: true },
+        },
+      },
+    });
+    if (dailyLogs.length !== dailyLogIds.length) {
+      throw new BadRequestException('One or more daily logs were not found');
+    }
+    for (const log of dailyLogs) {
+      const dateLabel = log.date.toISOString().split('T')[0];
+      if (log.record.companyId !== companyId) {
+        throw new ForbiddenException('Daily log does not belong to this company');
+      }
+      if (log.record.employeeId !== employeeId) {
+        throw new ForbiddenException(
+          'Daily logs must belong to the target employee',
+        );
+      }
+      if (log.record.month !== input.month || log.record.year !== input.year) {
+        throw new BadRequestException(
+          'All days must belong to the requested attendance month',
+        );
+      }
+      if (log.dayStatus === 'ENROLMENT_GRACE') {
+        throw new BadRequestException(
+          `Day ${dateLabel} is within enrolment grace - no explanation needed`,
+        );
+      }
+      const needsExplanation =
+        log.dayStatus === 'ABSENT' ||
+        log.dayStatus === 'HALF_ABSENT' ||
+        log.flag !== AttendanceDayFlag.NONE;
+      if (!needsExplanation) {
+        throw new BadRequestException(
+          `Day ${dateLabel} is neither absent nor flagged - no explanation needed`,
+        );
+      }
+    }
+
+    const companyStartDate = await this.resolveEmployeeCompanyStartDate(
+      employeeId,
+      companyId,
+    );
+    if (companyStartDate) {
+      for (const log of dailyLogs) {
+        if (log.date.getTime() < companyStartDate.getTime()) {
+          throw new BadRequestException(
+            `Day ${log.date.toISOString().split('T')[0]} is before the employee's signed/start date - no explanation needed`,
+          );
+        }
+      }
+    }
+
+    await this.dayCoverage.assertUncovered(
+      companyId,
+      employeeId,
+      dailyLogs.map((log) => ({ date: log.date })),
+      ['LEAVE', 'SITE_ASSIGNMENT', 'WORK_FROM_HOME'],
+    );
+
+    const backdating = await this.backdatingPolicy.validateSubmissionDates({
+      companyId,
+      actorUserId,
+      targetEmployeeId: employeeId,
+      dates: dailyLogs.map((log) => log.date),
+      lateReason: explanation,
+      actorKind: 'HR_ON_BEHALF',
+    });
+
+    const blocking = await this.prisma.fieldMovementEntry.findFirst({
+      where: {
+        dailyLogId: { in: dailyLogIds },
+        log: {
+          status: {
+            in: [
+              FieldMovementStatus.DRAFT,
+              FieldMovementStatus.SUBMITTED,
+              FieldMovementStatus.IN_REVIEW,
+              FieldMovementStatus.RETURNED,
+              FieldMovementStatus.APPROVED,
+            ],
+          },
+          deletedAt: null,
+        },
+      },
+      include: {
+        log: { select: { requestNumber: true, status: true } },
+        dailyLog: { select: { date: true } },
+      },
+    });
+    if (blocking) {
+      throw new BadRequestException(
+        `Day ${blocking.dailyLog.date.toISOString().split('T')[0]} is already covered by ${blocking.log.requestNumber} (${blocking.log.status}). Cancel or reject it first.`,
+      );
+    }
+
+    const entryNotes = input.notes?.trim() || explanation;
+    for (const log of dailyLogs) {
+      const dateLabel = log.date.toISOString().split('T')[0];
+      const issues = validateStorageEntry(
+        {
+          reason: input.reasonCode,
+          destination: input.destination,
+          departureTime: input.departureTime,
+          returnTime: input.returnTime,
+          notes: entryNotes,
+        },
+        { dateLabel },
+      );
+      if (issues.length > 0) {
+        throw new BadRequestException(formatValidationMessage(issues, dateLabel));
+      }
+    }
+    const sanitized = sanitizeStorageEntry({
+      reason: input.reasonCode,
+      destination: input.destination,
+      departureTime: input.departureTime,
+      returnTime: input.returnTime,
+      notes: entryNotes,
+    });
+
+    const now = new Date();
+    const logId = randomUUID();
+    const requestNumber = await this.nextFieldMovementNumber();
+    await this.prisma.fieldMovementLog.create({
+      data: {
+        id: logId,
+        companyId,
+        requestNumber,
+        employeeId,
+        month: input.month,
+        year: input.year,
+        status: FieldMovementStatus.APPROVED,
+        notes: explanation,
+        source: ATTENDANCE_REVIEW_SOURCE,
+        isLateSubmission: backdating.isLateSubmission,
+        lateReason: backdating.lateReason,
+        submittedAt: now,
+        completedAt: now,
+        createdBy: actorUserId,
+        updatedBy: actorUserId,
+        entries: {
+          create: dailyLogs.map((log) => ({
+            id: randomUUID(),
+            dailyLogId: log.id,
+            date: log.date,
+            reason: input.reasonCode,
+            status: FieldMovementStatus.APPROVED,
+            destination: sanitized.destination,
+            departureTime: sanitized.departureTime,
+            returnTime: sanitized.returnTime,
+            notes: sanitized.notes,
+          })),
+        },
+      },
+    });
+
+    try {
+      const fullLog = await this.prisma.fieldMovementLog.findFirst({
+        where: { id: logId, companyId, deletedAt: null },
+        include: { entries: { include: { dailyLog: true } } },
+      });
+      if (!fullLog) {
+        throw new NotFoundException('Field movement log not found');
+      }
+      await this.applyFieldMovementCorrections(fullLog, now);
+    } catch (error: unknown) {
+      // Do not leave an APPROVED log whose corrections were never applied.
+      await this.discardFailedReviewFieldMovement(logId, actorUserId);
+      throw error;
+    }
+    await this.prisma.fieldMovementLog.update({
+      where: { id: logId },
+      data: { updatedBy: actorUserId },
+    });
+
+    return { logId, requestNumber };
+  }
+
+  /**
+   * HR attendance review: cancels an APPROVED field movement log that the
+   * review created (source ATTENDANCE_REVIEW) and undoes its scan corrections:
+   * the entry link is dropped, the day's flag is re-opened and only corrected
+   * clock values that match what the entry set are cleared (manual corrections
+   * are left alone). Attendance is NOT recalculated here - the caller
+   * recalculates the employee's month afterwards.
+   */
+  async cancelFieldMovementFromAttendanceReview(input: {
+    logId: string;
+    companyId: string;
+    actorUserId: string;
+    reason: string;
+  }): Promise<void> {
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new BadRequestException('A cancellation reason is required');
+    }
+    const log = await this.prisma.fieldMovementLog.findFirst({
+      where: { id: input.logId, companyId: input.companyId, deletedAt: null },
+      include: { entries: { include: { dailyLog: true } } },
+    });
+    if (!log) {
+      throw new NotFoundException('Field movement log not found');
+    }
+    if (log.source !== ATTENDANCE_REVIEW_SOURCE) {
+      throw new BadRequestException(
+        'Only field movement recorded from an attendance review can be removed here',
+      );
+    }
+    if (log.status !== FieldMovementStatus.APPROVED) {
+      throw new BadRequestException(
+        'Only approved field movement logs can be removed',
+      );
+    }
+
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.fieldMovementLog.update({
+        where: { id: log.id },
+        data: {
+          status: FieldMovementStatus.CANCELLED,
+          completedAt: now,
+          notes: `${log.notes ?? ''}\n[HR cancelled] ${reason}`.trim(),
+          updatedBy: input.actorUserId,
+        },
+      });
+      await tx.fieldMovementEntry.updateMany({
+        where: { logId: log.id },
+        data: { status: FieldMovementStatus.CANCELLED },
+      });
+      for (const entry of log.entries) {
+        await this.revertEntryCorrection(tx, entry);
+      }
+    });
+  }
+
+  /**
+   * Undoes `applyEntryCorrection` for one entry. Skipped when another entry
+   * has since taken over the daily log.
+   */
+  private async revertEntryCorrection(
+    tx: Prisma.TransactionClient,
+    entry: FieldMovementEntry & { dailyLog: AttendanceDailyLog },
+  ): Promise<void> {
+    const dailyLog = entry.dailyLog;
+    if (dailyLog.fieldMovementEntryId !== entry.id) {
+      return;
+    }
+    const scheduledEnd = dailyLog.isHalfDay ? '12:30' : '17:30';
+    const scheduledStart = '08:30';
+
+    let correctedIn = dailyLog.correctedClockInLocal;
+    let correctedOut = dailyLog.correctedClockOutLocal;
+    switch (entry.reason) {
+      case FieldMovementReason.FIELD_VISIT:
+        if (correctedIn === scheduledStart) {
+          correctedIn = null;
+        }
+        if (
+          correctedOut != null &&
+          (correctedOut === scheduledEnd ||
+            correctedOut === (entry.returnTime ?? entry.departureTime))
+        ) {
+          correctedOut = null;
+        }
+        break;
+      case FieldMovementReason.FORGOT_CLOCK_OUT:
+      case FieldMovementReason.EARLY_LEAVE:
+        if (correctedOut != null && correctedOut === entry.departureTime) {
+          correctedOut = null;
+        }
+        break;
+      case FieldMovementReason.FORGOT_CLOCK_IN:
+        if (
+          correctedIn != null &&
+          correctedIn === (entry.returnTime ?? scheduledStart)
+        ) {
+          correctedIn = null;
+        }
+        break;
+      default:
+        break;
+    }
+
+    const wasPresent = Boolean(dailyLog.clockInLocal);
+    const isDutyDay = !dailyLog.isHoliday && !dailyLog.isWeekend;
+    const effectiveIn = correctedIn ?? dailyLog.clockInLocal;
+    const effectiveOut = correctedOut ?? dailyLog.clockOutLocal;
+
+    await tx.attendanceDailyLog.update({
+      where: { id: dailyLog.id },
+      data: {
+        fieldMovementEntryId: null,
+        flagResolved: false,
+        flagResolvedAt: null,
+        wasPresent,
+        correctedClockInLocal: correctedIn,
+        correctedClockOutLocal: correctedOut,
+        missingClockIn: isDutyDay && !wasPresent && Boolean(dailyLog.clockOutLocal),
+        missingClockOut:
+          isDutyDay &&
+          wasPresent &&
+          !dailyLog.clockOutLocal &&
+          !dailyLog.isLastExportDay,
+        ...(entry.reason === FieldMovementReason.EARLY_LEAVE
+          ? { isEarlyLeave: false, earlyLeaveMinutes: 0 }
+          : {}),
+        recordedHours:
+          effectiveIn && effectiveOut
+            ? calculateHoursBetween(effectiveIn, effectiveOut)
+            : null,
+      },
+    });
+  }
+
+  /**
+   * Compensates a review field movement whose corrections failed to apply:
+   * cancels it and soft-deletes it so it never blocks the days again.
+   */
+  private async discardFailedReviewFieldMovement(
+    logId: string,
+    actorUserId: string,
+  ): Promise<void> {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.fieldMovementEntry.updateMany({
+          where: { logId },
+          data: { status: FieldMovementStatus.CANCELLED },
+        });
+        await tx.fieldMovementLog.update({
+          where: { id: logId },
+          data: {
+            status: FieldMovementStatus.CANCELLED,
+            deletedAt: new Date(),
+            deletedBy: actorUserId,
+            updatedBy: actorUserId,
+          },
+        });
+      });
+    } catch (cleanupError: unknown) {
+      this.logger.error(
+        `Could not discard failed attendance-review field movement ${logId}`,
+        cleanupError instanceof Error ? cleanupError.stack : undefined,
+      );
+    }
   }
 
   /**

@@ -6,6 +6,10 @@ import {
   cancelFieldMovementLog,
   confirmAttendanceImport,
   correctAttendanceDailyLog,
+  createAttendanceReviewRecords,
+  previewAttendanceReviewRecords,
+  removeAttendanceReviewRecord,
+  updateAttendanceReviewRecord,
   createFieldMovementLog,
   removeFieldMovementDraftDay,
   upsertFieldMovementDraftEntries,
@@ -27,6 +31,10 @@ import {
   unlockAttendanceMonth,
 } from '@/lib/api/attendance.api';
 import type {
+  AttendanceReviewRecordsBody,
+  AttendanceReviewRecordType,
+  RemoveAttendanceReviewRecordBody,
+  UpdateAttendanceReviewRecordBody,
   AttendanceListParams,
   AttendanceRecord,
   ConfirmAttendanceImportDto,
@@ -302,6 +310,69 @@ export function useCorrectAttendanceDailyLog() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (dto: CorrectDailyLogDto) => correctAttendanceDailyLog(dto),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
+    },
+  });
+}
+
+/**
+ * Dry-run of recording on behalf (validation failures + leave balance impact).
+ */
+export function usePreviewAttendanceReviewRecords(month: number, year: number) {
+  return useMutation({
+    mutationFn: (body: AttendanceReviewRecordsBody) =>
+      previewAttendanceReviewRecords(month, year, body),
+  });
+}
+
+/**
+ * Record leave / field movement / WFH / site assignment on behalf of employees.
+ */
+export function useCreateAttendanceReviewRecords(month: number, year: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      body: AttendanceReviewRecordsBody;
+      files?: File[];
+    }) =>
+      createAttendanceReviewRecords(month, year, input.body, input.files),
+    onSuccess: (result) => {
+      if (result.success) {
+        void queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
+      }
+    },
+  });
+}
+
+/**
+ * Edit a record created from the attendance review.
+ */
+export function useUpdateAttendanceReviewRecord() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      type: AttendanceReviewRecordType;
+      id: string;
+      body: UpdateAttendanceReviewRecordBody;
+    }) => updateAttendanceReviewRecord(input.type, input.id, input.body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
+    },
+  });
+}
+
+/**
+ * Remove a record created from the attendance review.
+ */
+export function useRemoveAttendanceReviewRecord() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      type: AttendanceReviewRecordType;
+      id: string;
+      body: RemoveAttendanceReviewRecordBody;
+    }) => removeAttendanceReviewRecord(input.type, input.id, input.body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
     },
