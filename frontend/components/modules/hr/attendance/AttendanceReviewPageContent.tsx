@@ -443,13 +443,13 @@ export default function AttendanceReviewPageContent({
           if (flagged === 0) {
             tags.push(
               <Tag key="none" color="success" className="m-0 rounded-full">
-                {t('pages.hr.attendance.review.flags.none')}
+                {t('pages.hr.attendance.review.flagCell.none')}
               </Tag>,
             );
           } else if (resolved >= flagged) {
             tags.push(
               <Tag key="resolved" color="success" className="m-0 rounded-full">
-                {t('pages.hr.attendance.review.flags.allResolved')}
+                {t('pages.hr.attendance.review.flagCell.allResolved')}
               </Tag>,
             );
           } else {
@@ -461,7 +461,7 @@ export default function AttendanceReviewPageContent({
             if (resolved > 0) {
               tags.push(
                 <span key="resolvedCount" className="erp-att-stat-hint">
-                  {t('pages.hr.attendance.review.flags.resolved', {
+                  {t('pages.hr.attendance.review.flagCell.resolved', {
                     count: resolved,
                   })}
                 </span>,
@@ -471,7 +471,7 @@ export default function AttendanceReviewPageContent({
           if (pendingFinal > 0) {
             tags.push(
               <Tag key="pendingFinal" color="gold" className="m-0 rounded-full">
-                {t('pages.hr.attendance.review.flags.pendingFinal', {
+                {t('pages.hr.attendance.review.flagCell.pendingFinal', {
                   days: formatNumber(pendingFinal),
                 })}
               </Tag>,

@@ -1620,7 +1620,7 @@
             "pendingFinal": "{{days}} day(s) pending final approval",
             "dismiss": "Dismiss"
           },
-          "flags": {
+          "flagCell": {
             "none": "No flags",
             "allResolved": "All resolved",
             "resolved": "{{count}} resolved",

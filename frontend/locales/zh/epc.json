@@ -1620,7 +1620,7 @@
             "pendingFinal": "{{days}} 天待终审",
             "dismiss": "忽略"
           },
-          "flags": {
+          "flagCell": {
             "none": "无异常",
             "allResolved": "已全部解决",
             "resolved": "已解决 {{count}}",

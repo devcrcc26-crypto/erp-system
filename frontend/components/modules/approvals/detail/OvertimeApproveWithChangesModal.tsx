@@ -298,7 +298,7 @@ export default function OvertimeApproveWithChangesModal({
                 onChange={(e) =>
                   updateEntry(row.key, { taskDescription: e.target.value })
                 }
-                placeholder={t('hr.taskDescription')}
+                placeholder={t('hr.labels.taskDescription')}
                 className="!mb-2"
               />
               {changed ? (
