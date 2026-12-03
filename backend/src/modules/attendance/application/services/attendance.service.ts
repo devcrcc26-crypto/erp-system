@@ -102,6 +102,7 @@ import {
 } from '../utils/attendance-day-deduction.context';
 import { resolveEmploymentSegmentsForMonth } from '../../../payroll/application/utils/payroll-days.util';
 import {
+  applyHalfLeaveVirtualPunches,
   dayDeduction,
   employedCalendarDatesForContracts,
   summarizeMonthAbsence,
@@ -3580,7 +3581,6 @@ export class AttendanceService
             employeeId,
             deletedAt: null,
             status: 'APPROVED',
-            source: ATTENDANCE_REVIEW_SOURCE,
             periods: {
               some: { startDate: { lte: to }, endDate: { gte: from } },
             },
@@ -3590,6 +3590,7 @@ export class AttendanceService
             leaveType: true,
             requestNumber: true,
             reason: true,
+            source: true,
             periods: {
               select: { startDate: true, endDate: true, dayPortion: true },
               orderBy: { startDate: 'asc' },
@@ -3602,7 +3603,6 @@ export class AttendanceService
             employeeId,
             deletedAt: null,
             status: 'APPROVED',
-            source: ATTENDANCE_REVIEW_SOURCE,
             startDate: { lte: to },
             endDate: { gte: from },
           },
@@ -3615,17 +3615,17 @@ export class AttendanceService
             reason: true,
             startDate: true,
             endDate: true,
+            source: true,
           },
         }),
         this.prisma.workFromHomeDay.findMany({
           where: {
             companyId,
             deletedAt: null,
-            source: ATTENDANCE_REVIEW_SOURCE,
             employeeIds: { has: employeeId },
             date: { gte: from, lte: to },
           },
-          select: { id: true, date: true, reason: true },
+          select: { id: true, date: true, reason: true, source: true },
         }),
         this.prisma.fieldMovementEntry.findMany({
           where: {
@@ -3635,7 +3635,6 @@ export class AttendanceService
               employeeId,
               deletedAt: null,
               status: 'APPROVED',
-              source: ATTENDANCE_REVIEW_SOURCE,
             },
           },
           select: {
@@ -3645,7 +3644,7 @@ export class AttendanceService
             departureTime: true,
             returnTime: true,
             notes: true,
-            log: { select: { id: true, requestNumber: true } },
+            log: { select: { id: true, requestNumber: true, source: true } },
           },
           orderBy: { date: 'asc' },
         }),
@@ -3666,18 +3665,21 @@ export class AttendanceService
       const recordDates = leave.periods.flatMap((period) =>
         eachAddisDateInclusive(period.startDate, period.endDate).map(coverDateKey),
       );
-      const firstPeriod = leave.periods[0];
-      const portion = firstPeriod?.dayPortion ?? 'FULL';
+      const editable = leave.source === ATTENDANCE_REVIEW_SOURCE;
       for (const period of leave.periods) {
+        const portion = period.dayPortion ?? 'FULL';
+        const portionLabel =
+          portion === 'FULL' ? '' : portion === 'MORNING' ? ' (morning)' : ' (afternoon)';
         for (const day of eachAddisDateInclusive(period.startDate, period.endDate)) {
           push(coverDateKey(day), {
             type: 'LEAVE',
             recordId: leave.id,
             requestNumber: leave.requestNumber,
-            label: `${leave.leaveType} leave`,
+            label: `${leave.leaveType} leave${portionLabel}`,
             recordFrom: recordDates[0] ?? coverDateKey(period.startDate),
             recordTo: recordDates[recordDates.length - 1] ?? coverDateKey(period.endDate),
             recordDates,
+            editable,
             details: {
               reason: leave.reason,
               leaveType: leave.leaveType,
@@ -3692,6 +3694,7 @@ export class AttendanceService
       const recordDates = eachAddisDateInclusive(site.startDate, site.endDate).map(
         coverDateKey,
       );
+      const editable = site.source === ATTENDANCE_REVIEW_SOURCE;
       for (const key of recordDates) {
         push(key, {
           type: 'SITE_ASSIGNMENT',
@@ -3701,6 +3704,7 @@ export class AttendanceService
           recordFrom: coverDateKey(site.startDate),
           recordTo: coverDateKey(site.endDate),
           recordDates,
+          editable,
           details: {
             reason: site.reason,
             siteName: site.siteName,
@@ -3721,6 +3725,7 @@ export class AttendanceService
         recordFrom: key,
         recordTo: key,
         recordDates: [key],
+        editable: day.source === ATTENDANCE_REVIEW_SOURCE,
         details: { reason: day.reason },
       });
     }
@@ -3737,6 +3742,7 @@ export class AttendanceService
         continue;
       }
       const recordDates = [...new Set(entries.map((entry) => coverDateKey(entry.date)))];
+      const editable = first.log.source === ATTENDANCE_REVIEW_SOURCE;
       for (const entry of entries) {
         push(coverDateKey(entry.date), {
           type: 'FIELD_MOVEMENT',
@@ -3748,6 +3754,7 @@ export class AttendanceService
           recordFrom: recordDates[0] ?? coverDateKey(entry.date),
           recordTo: recordDates[recordDates.length - 1] ?? coverDateKey(entry.date),
           recordDates,
+          editable,
           details: {
             reason: first.notes,
             fieldMovementReason: first.reason,
@@ -6606,6 +6613,23 @@ export class AttendanceService
         monthSummary.byDate.get(key) ??
         dayDeduction(log.date, input, context);
       const { deduction, status, siteName } = dayResult;
+      // Half-day leave ≡ virtual punch for flags / missing-punch skips (same as deduction).
+      const halfLeavePortion = (() => {
+        const paid = context.approvedLeavePortion?.(log.date) ?? null;
+        if (paid === 'MORNING' || paid === 'AFTERNOON') {
+          return paid;
+        }
+        const unpaid = context.unpaidLeavePortion?.(log.date) ?? null;
+        if (unpaid === 'MORNING' || unpaid === 'AFTERNOON') {
+          return unpaid;
+        }
+        return null;
+      })();
+      const effectivePunches = halfLeavePortion
+        ? applyHalfLeaveVirtualPunches(input, halfLeavePortion)
+        : input;
+      const effectiveClockIn = effectivePunches.clockIn;
+      const effectiveClockOut = effectivePunches.clockOut;
       // Coverage provenance only for days that count (employed, pre-separation).
       const coverageApplies =
         monthSummary.byDate.has(key) &&
@@ -6664,8 +6688,8 @@ export class AttendanceService
       // judged without a clock-in and early departure not without a clock-out.
       const punchSkips = missingPunchSkipsChecks({
         countsAsHalfAbsent: !missingPunchPolicyOff,
-        clockIn,
-        clockOut,
+        clockIn: effectiveClockIn,
+        clockOut: effectiveClockOut,
         scanOnly,
       });
       if (
@@ -6684,8 +6708,8 @@ export class AttendanceService
         : resolveAttendanceDayFlag({
             isHoliday,
             isWeekend,
-            clockIn,
-            clockOut,
+            clockIn: effectiveClockIn,
+            clockOut: effectiveClockOut,
             isLastExportDay: log.isLastExportDay,
             scheduledEnd,
             scanOnly,

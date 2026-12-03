@@ -956,7 +956,12 @@ function DayRow({
     notes.push(row.siteAssignmentName);
   }
   if (status === 'HALF_ABSENT') {
-    notes.push(t(`${DRAWER_PREFIX}.noFieldMovement`));
+    const leaveCover = coverage.find((item) => item.type === 'LEAVE');
+    if (leaveCover) {
+      notes.push(leaveCover.label);
+    } else {
+      notes.push(t(`${DRAWER_PREFIX}.noFieldMovement`));
+    }
   }
   if (row.earlyDepartureBand === 'PENDING_APPROVAL') {
     notes.push(t('pages.hr.attendance.review.earlyDeparturePending'));
@@ -1607,7 +1612,7 @@ export default function AttendanceDailyLogsDrawer({
       {detailItem ? (
         <CoverageDetailModal
           item={detailItem}
-          canManage={canAdd}
+          canManage={canAdd && detailItem.editable !== false}
           onClose={() => setDetailItem(null)}
           onEdit={() => {
             setEditItem(detailItem);

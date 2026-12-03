@@ -660,6 +660,8 @@ export interface AttendanceReviewCoverageItem {
   recordTo: string;
   recordDates: string[];
   details: AttendanceReviewCoverageDetails;
+  /** False for normal workflow leave/site/WFH — view only from this drawer. */
+  editable?: boolean;
 }
 
 export type FieldMovementReason =

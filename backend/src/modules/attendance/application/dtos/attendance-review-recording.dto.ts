@@ -306,8 +306,8 @@ export interface AttendanceReviewCoverageDetails {
 }
 
 /**
- * One day of the daily-logs drawer covered by a record that HR created from
- * the attendance review (source ATTENDANCE_REVIEW, approved).
+ * One day of the daily-logs drawer covered by an approved leave / site / WFH /
+ * field-movement record (attendance-review sourced or normal workflow).
  */
 export interface AttendanceReviewCoverageItem {
   dailyLogId: string;
@@ -326,4 +326,9 @@ export interface AttendanceReviewCoverageItem {
   /** Exact days of the record (field movement / work from home edits). */
   recordDates: string[];
   details: AttendanceReviewCoverageDetails;
+  /**
+   * True when the record was created from attendance review and may be edited
+   * / removed from the drawer. Normal leave / site / WFH rows are view-only.
+   */
+  editable: boolean;
 }

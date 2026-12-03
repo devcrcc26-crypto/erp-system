@@ -1227,52 +1227,118 @@ describe('dayDeduction / summarizeMonthAbsence', () => {
     });
   });
 
-  describe('half-day paid leave', () => {
-    const halfPaid = (portion: 'MORNING' | 'AFTERNOON') =>
+  describe('half-day paid leave (virtual punch)', () => {
+    const halfPaid = (
+      portion: 'MORNING' | 'AFTERNOON',
+      policy?: boolean,
+    ) =>
       emptyContext({
         approvedLeavePortion: () => portion,
         isOnApprovedLeave: () => true,
+        missingPunchCountsAsHalfAbsent: policy ?? true,
       });
 
-    it('morning leave + scans on working half → PRESENT, deduction 0', () => {
+    it('morning leave + afternoon clock-out → PRESENT, deduction 0', () => {
       const date = d(2026, 8, 4);
-      const r = dayDeduction(date, dayInput(date), halfPaid('MORNING'));
+      const r = dayDeduction(
+        date,
+        dayInput(date, { clockIn: null, clockOut: '17:30' }),
+        halfPaid('MORNING'),
+      );
       expect(r).toMatchObject({ status: 'PRESENT', deduction: 0 });
       expect(r.status).not.toBe('LEAVE');
     });
 
-    it('afternoon leave + no scans → HALF_ABSENT, deduction 0.5', () => {
+    it('morning leave + both punches → PRESENT, deduction 0', () => {
+      const date = d(2026, 8, 4);
+      const r = dayDeduction(date, dayInput(date), halfPaid('MORNING'));
+      expect(r).toMatchObject({ status: 'PRESENT', deduction: 0 });
+    });
+
+    it('afternoon leave + no scans + policy on → HALF_ABSENT 0.5', () => {
       const date = d(2026, 8, 5);
       const r = dayDeduction(
         date,
         dayInput(date, { clockIn: null, clockOut: null }),
-        halfPaid('AFTERNOON'),
+        halfPaid('AFTERNOON', true),
       );
       expect(r).toMatchObject({ status: 'HALF_ABSENT', deduction: 0.5 });
     });
+
+    it('morning leave + no scans + policy off → PRESENT 0', () => {
+      const date = d(2026, 8, 5);
+      const r = dayDeduction(
+        date,
+        dayInput(date, { clockIn: null, clockOut: null }),
+        halfPaid('MORNING', false),
+      );
+      expect(r).toMatchObject({ status: 'PRESENT', deduction: 0 });
+    });
+
+    it('afternoon leave + morning clock-in → PRESENT 0', () => {
+      const date = d(2026, 8, 5);
+      const r = dayDeduction(
+        date,
+        dayInput(date, { clockIn: '08:00', clockOut: null }),
+        halfPaid('AFTERNOON', true),
+      );
+      expect(r).toMatchObject({ status: 'PRESENT', deduction: 0 });
+    });
+
+    it('last export day + morning leave + no out → PRESENT (missing out suppressed)', () => {
+      const date = d(2026, 11, 30);
+      const r = dayDeduction(
+        date,
+        dayInput(date, {
+          clockIn: null,
+          clockOut: null,
+          isLastExportDay: true,
+        }),
+        halfPaid('MORNING', true),
+      );
+      expect(r).toMatchObject({ status: 'PRESENT', deduction: 0 });
+    });
   });
 
-  describe('half-day unpaid leave', () => {
-    const halfUnpaid = (portion: 'MORNING' | 'AFTERNOON') =>
+  describe('half-day unpaid leave (virtual punch)', () => {
+    const halfUnpaid = (
+      portion: 'MORNING' | 'AFTERNOON',
+      policy?: boolean,
+    ) =>
       emptyContext({
         unpaidLeavePortion: () => portion,
         isOnUnpaidLeave: () => true,
+        missingPunchCountsAsHalfAbsent: policy ?? true,
       });
 
-    it('unpaid morning + scans → HALF_ABSENT, deduction 0.5', () => {
+    it('unpaid morning + afternoon clock-out → HALF_ABSENT 0.5 (leave half only)', () => {
       const date = d(2026, 8, 6);
-      const r = dayDeduction(date, dayInput(date), halfUnpaid('MORNING'));
+      const r = dayDeduction(
+        date,
+        dayInput(date, { clockIn: null, clockOut: '17:30' }),
+        halfUnpaid('MORNING'),
+      );
       expect(r).toMatchObject({ status: 'HALF_ABSENT', deduction: 0.5 });
     });
 
-    it('unpaid afternoon + no scans → ABSENT, deduction 1', () => {
+    it('unpaid afternoon + no scans + policy on → ABSENT 1', () => {
       const date = d(2026, 8, 7);
       const r = dayDeduction(
         date,
         dayInput(date, { clockIn: null, clockOut: null }),
-        halfUnpaid('AFTERNOON'),
+        halfUnpaid('AFTERNOON', true),
       );
       expect(r).toMatchObject({ status: 'ABSENT', deduction: 1 });
+    });
+
+    it('unpaid morning + no scans + policy off → HALF_ABSENT 0.5 (leave half only)', () => {
+      const date = d(2026, 8, 7);
+      const r = dayDeduction(
+        date,
+        dayInput(date, { clockIn: null, clockOut: null }),
+        halfUnpaid('MORNING', false),
+      );
+      expect(r).toMatchObject({ status: 'HALF_ABSENT', deduction: 0.5 });
     });
 
     it('full unpaid unchanged → UNPAID_LEAVE, deduction 1', () => {

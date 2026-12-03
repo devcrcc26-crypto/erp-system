@@ -75,12 +75,13 @@ export interface DayDeductionContext {
   siteNameForDate: (date: Date) => string | null;
   /**
    * Approved paid leave portion on this date (null = not on paid leave).
-   * FULL = LEAVE coverage; MORNING/AFTERNOON = half-day — presence judged on scans.
+   * FULL = LEAVE coverage; MORNING ≡ virtual clock-in; AFTERNOON ≡ virtual clock-out
+   * so the missing-punch policy judges the working half.
    */
   approvedLeavePortion?: (date: Date) => LeaveDayPortion | null;
   /**
-   * Approved UNPAID leave portion. FULL = UNPAID_LEAVE; half portions stack with
-   * scans on the other half (up to deduction 1).
+   * Approved UNPAID leave portion. FULL = UNPAID_LEAVE; half portions deduct 0.5
+   * for the leave half and apply virtual-punch rules to the working half.
    */
   unpaidLeavePortion?: (date: Date) => LeaveDayPortion | null;
   /**
@@ -277,23 +278,41 @@ function unpaidLeaveAppliesOnDate(
 }
 
 /**
- * Half-day paid leave: working half must show scans; leave half is not LEAVE status.
+ * Morning leave counts as clock-in; afternoon leave counts as clock-out so the
+ * missing-punch policy can judge the working half the same way as a real punch.
  */
-function halfPaidLeaveDeduction(hasAnyScan: boolean): DayDeductionResult {
-  if (hasAnyScan) {
-    return { deduction: 0, status: 'PRESENT' };
+export function applyHalfLeaveVirtualPunches(
+  day: DayDeductionDayInput,
+  portion: 'MORNING' | 'AFTERNOON',
+): DayDeductionDayInput {
+  if (portion === 'MORNING') {
+    return {
+      ...day,
+      // Synthetic in - only used for presence / missing-punch checks.
+      clockIn: day.clockIn ?? '00:00',
+    };
   }
-  return { deduction: 0.5, status: 'HALF_ABSENT' };
+  return {
+    ...day,
+    // Synthetic out late enough that early-departure never fires on leave alone.
+    clockOut: day.clockOut ?? '23:59',
+  };
 }
 
 /**
- * Half-day unpaid leave: 0.5 for the leave half; other half adds 0.5 when no scans.
+ * Caps stacked unpaid half-leave + working-half deductions at one day.
  */
-function halfUnpaidLeaveDeduction(hasAnyScan: boolean): DayDeductionResult {
-  if (hasAnyScan) {
-    return { deduction: 0.5, status: 'HALF_ABSENT' };
-  }
-  return { deduction: 1, status: 'ABSENT' };
+function stackUnpaidHalfLeave(
+  workingHalf: DayDeductionResult,
+): DayDeductionResult {
+  const deduction = (Math.min(1, 0.5 + workingHalf.deduction) === 0.5
+    ? 0.5
+    : 1) as DayDeductionValue;
+  return {
+    ...workingHalf,
+    deduction,
+    status: deduction === 1 ? 'ABSENT' : 'HALF_ABSENT',
+  };
 }
 
 /**
@@ -330,8 +349,16 @@ export function dayDeduction(
         'UNPAID_LEAVE',
       );
     }
+    // Half unpaid: leave half always 0.5; working half uses virtual punch rules.
+    const workingHalf = dutyDayPunchDeduction(
+      date,
+      applyHalfLeaveVirtualPunches(day, unpaidPortion),
+      context,
+      context.siteNameForDate(date),
+      { skipEarlyDeparture: unpaidPortion === 'AFTERNOON' },
+    );
     return withCoverage(
-      halfUnpaidLeaveDeduction(hasAnyScan),
+      stackUnpaidHalfLeave(workingHalf),
       date,
       context,
       'UNPAID_LEAVE',
@@ -364,8 +391,16 @@ export function dayDeduction(
     );
   }
   if (paidPortion === 'MORNING' || paidPortion === 'AFTERNOON') {
+    // Morning leave ≡ clock-in; afternoon leave ≡ clock-out; then missing-punch
+    // / early-departure rules apply to the working half.
     return withCoverage(
-      halfPaidLeaveDeduction(hasAnyScan),
+      dutyDayPunchDeduction(
+        date,
+        applyHalfLeaveVirtualPunches(day, paidPortion),
+        context,
+        context.siteNameForDate(date),
+        { skipEarlyDeparture: paidPortion === 'AFTERNOON' },
+      ),
       date,
       context,
       'LEAVE',
@@ -402,6 +437,23 @@ export function dayDeduction(
   if (scanOnly) {
     return scanOnlyDayDeduction(date, day, scanOnly, null, context);
   }
+
+  return dutyDayPunchDeduction(date, day, context, siteName);
+}
+
+/**
+ * Working-day punch rules: both missing → absent; one missing → half-absent or
+ * present per missingPunchCountsAsHalfAbsent; both present → early departure.
+ */
+function dutyDayPunchDeduction(
+  date: Date,
+  day: DayDeductionDayInput,
+  context: DayDeductionContext,
+  siteName: string | null,
+  options: { skipEarlyDeparture?: boolean } = {},
+): DayDeductionResult {
+  const hasClockIn = Boolean(day.clockIn);
+  const hasClockOut = Boolean(day.clockOut);
 
   // Full absence on any WORKING / HALF_DAY duty day (Saturday = 1, same as weekday).
   if (!hasClockIn && !hasClockOut) {
@@ -459,6 +511,16 @@ export function dayDeduction(
     return {
       deduction: 0.5,
       status: 'HALF_ABSENT',
+      earlyDepartureBand: 'NONE',
+      earlyDepartureWouldDeduct: 0,
+    };
+  }
+
+  if (options.skipEarlyDeparture) {
+    return {
+      deduction: 0,
+      status: 'PRESENT',
+      siteName: siteName ?? null,
       earlyDepartureBand: 'NONE',
       earlyDepartureWouldDeduct: 0,
     };
