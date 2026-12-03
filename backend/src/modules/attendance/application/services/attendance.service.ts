@@ -11,6 +11,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import {
+  AttendanceCoverageState,
   AttendanceDailyLog,
   AttendanceDayFlag,
   AttendanceDayStatus,
@@ -57,9 +58,15 @@ import { formatUserDisplayName } from '../../../../shared/utils/user-display.uti
 import { eachAddisDateInclusive } from '../../../../shared/utils/addis-calendar-date.util';
 import type { AttendanceReviewCoverageItem } from '../dtos/attendance-review-recording.dto';
 import {
+  ApprovalCoverageEvent,
   ApprovalDecisionListener,
   ApprovalFinalDecision,
 } from '../../../approvals/application/ports/approval-decision.listener';
+import { monthsTouchedByRange } from '../../../site-assignment/application/utils/site-assignment.util';
+import {
+  monthsOfDateKeys,
+  workFromHomeFormDates,
+} from '../../../work-schedule/application/services/work-from-home-range.util';
 import { ApprovalDecisionRegistry } from '../../../approvals/application/services/approval-decision-registry.service';
 import { ApprovalsService } from '../../../approvals/application/services/approvals.service';
 import { AuditService } from '../../../audit/application/services/audit.service';
@@ -138,6 +145,10 @@ import {
   isLateAfterGrace,
   lateArrivalDeduction,
 } from '../utils/early-departure.util';
+import {
+  attachCoverageNotesToDailyLogs,
+  mapFirstTierCoverageNotesByRequestId,
+} from '../utils/attendance-daily-log-coverage-note.util';
 import {
   dateToYyyyMmDd,
   getApprovedLeaveSummariesForEmployees,
@@ -3502,7 +3513,41 @@ export class AttendanceService
       record.dailyLogs.map((log) => ({ id: log.id, date: log.date })),
     );
 
-    return { ...record, reviewCoverage };
+    const coverageRequestIds = [
+      ...new Set(
+        record.dailyLogs
+          .filter(
+            (log) =>
+              log.coverageState === AttendanceCoverageState.FIRST_TIER_APPROVED &&
+              log.coverageRequestId,
+          )
+          .map((log) => log.coverageRequestId as string),
+      ),
+    ];
+
+    let dailyLogs = record.dailyLogs;
+    if (coverageRequestIds.length > 0) {
+      const approvalRequests = await this.prisma.approvalRequest.findMany({
+        where: { companyId, id: { in: coverageRequestIds } },
+        select: {
+          id: true,
+          requestNumber: true,
+          tiers: {
+            where: { tierOrder: 1 },
+            select: { tierOrder: true, label: true },
+            take: 1,
+          },
+        },
+      });
+      const coverageNotesByRequestId =
+        mapFirstTierCoverageNotesByRequestId(approvalRequests);
+      dailyLogs = attachCoverageNotesToDailyLogs(
+        record.dailyLogs,
+        coverageNotesByRequestId,
+      );
+    }
+
+    return { ...record, dailyLogs, reviewCoverage };
   }
 
   /**
@@ -5815,6 +5860,112 @@ export class AttendanceService
   }
 
   /**
+   * Approval engine hook for non-terminal coverage changes (first tier
+   * approved, request resubmitted): recalculates the affected employee-months.
+   */
+  async onApprovalCoverageChanged(
+    approvalRequestId: string,
+    event: ApprovalCoverageEvent,
+  ): Promise<void> {
+    const result = await this.recalculateForApprovalRequest(approvalRequestId);
+    this.logger.debug(
+      `Coverage recalculation for approval ${approvalRequestId} (${event}): ${result.recalculatedMonths} employee-month(s)`,
+    );
+  }
+
+  /**
+   * Resolves the employee and date range behind an approval request (leave
+   * periods, WFH form dates, site assignment dates, or field movement month)
+   * and recalculates each touched employee-month. Payroll-locked and
+   * attendance-approved months are skipped and marked stale by
+   * {@link recalculateCompanyAttendanceMonth}.
+   */
+  async recalculateForApprovalRequest(
+    approvalRequestId: string,
+  ): Promise<{ recalculatedMonths: number }> {
+    const request = await this.prisma.approvalRequest.findFirst({
+      where: { id: approvalRequestId, deletedAt: null },
+      select: {
+        companyId: true,
+        formData: true,
+        category: { select: { code: true } },
+        leaveRequest: {
+          select: {
+            employeeId: true,
+            periods: { select: { startDate: true, endDate: true } },
+          },
+        },
+        siteAssignment: {
+          select: { employeeId: true, startDate: true, endDate: true },
+        },
+        fieldMovementLog: {
+          select: { employeeId: true, month: true, year: true },
+        },
+      },
+    });
+    if (!request) {
+      return { recalculatedMonths: 0 };
+    }
+
+    let employeeId: string | null = null;
+    const months = new Map<string, { month: number; year: number }>();
+    const addMonths = (
+      list: ReadonlyArray<{ month: number; year: number }>,
+    ): void => {
+      for (const entry of list) {
+        months.set(`${entry.year}-${entry.month}`, entry);
+      }
+    };
+
+    if (request.leaveRequest) {
+      employeeId = request.leaveRequest.employeeId;
+      for (const period of request.leaveRequest.periods) {
+        addMonths(monthsTouchedByRange(period.startDate, period.endDate));
+      }
+    } else if (request.siteAssignment) {
+      employeeId = request.siteAssignment.employeeId;
+      addMonths(
+        monthsTouchedByRange(
+          request.siteAssignment.startDate,
+          request.siteAssignment.endDate,
+        ),
+      );
+    } else if (request.fieldMovementLog) {
+      employeeId = request.fieldMovementLog.employeeId;
+      addMonths([
+        {
+          month: request.fieldMovementLog.month,
+          year: request.fieldMovementLog.year,
+        },
+      ]);
+    } else if (request.category.code === 'WORK_FROM_HOME') {
+      const form = request.formData;
+      if (form && typeof form === 'object' && !Array.isArray(form)) {
+        const formEmployeeId = form.employeeId;
+        employeeId =
+          typeof formEmployeeId === 'string' ? formEmployeeId : null;
+      }
+      addMonths(monthsOfDateKeys(workFromHomeFormDates(request.formData)));
+    }
+
+    if (!employeeId || months.size === 0) {
+      return { recalculatedMonths: 0 };
+    }
+
+    let recalculatedMonths = 0;
+    for (const { month, year } of months.values()) {
+      const result = await this.recalculateCompanyAttendanceMonth(
+        request.companyId,
+        month,
+        year,
+        employeeId,
+      );
+      recalculatedMonths += result.updated;
+    }
+    return { recalculatedMonths };
+  }
+
+  /**
    * Called by the approval engine when a field movement request is finalized.
    */
   async onApprovalDecision(
@@ -5868,6 +6019,13 @@ export class AttendanceService
         log.id,
         FieldMovementStatus.RETURNED,
         { updatedBy: log.employeeId },
+      );
+      // Returned: a first-tier approval no longer covers the days.
+      await this.recalculateCompanyAttendanceMonth(
+        log.companyId,
+        log.month,
+        log.year,
+        log.employeeId,
       );
     }
   }
@@ -6410,6 +6568,7 @@ export class AttendanceService
     });
 
     let lateWorkedDays = 0;
+    let firstTierPendingDays = 0;
     for (const log of dailyLogs) {
       const key = dateToYyyyMmDd(log.date);
       const matchedHoliday = matchedPublicHolidayForEmployee(
@@ -6429,6 +6588,22 @@ export class AttendanceService
         monthSummary.byDate.get(key) ??
         dayDeduction(log.date, input, context);
       const { deduction, status, siteName } = dayResult;
+      // Coverage provenance only for days that count (employed, pre-separation).
+      const coverageApplies =
+        monthSummary.byDate.has(key) &&
+        !(
+          separationEnd != null &&
+          log.date.getTime() > separationEnd.getTime()
+        );
+      const coverageState: AttendanceCoverageState | null = coverageApplies
+        ? (dayResult.coverageState ?? null)
+        : null;
+      const coverageRequestId = coverageState
+        ? (dayResult.coverageRequestId ?? null)
+        : null;
+      if (coverageState === 'FIRST_TIER_APPROVED') {
+        firstTierPendingDays += 1;
+      }
       const earlyBand = dayResult.earlyDepartureBand ?? 'NONE';
       const earlyWould = dayResult.earlyDepartureWouldDeduct ?? 0;
       const isEarlyLeave =
@@ -6507,6 +6682,15 @@ export class AttendanceService
         status === 'WORKED_ON_DAY_OFF' ||
         status === 'SUNDAY';
 
+      // missingPunchCountsHalfAbsent off: a one-punch day is PRESENT, but the
+      // MISSING_CLOCK_* flag and booleans must stay visible for HR review.
+      const keepMissingPunchMarkers =
+        !policy.missingPunchCountsHalfAbsent &&
+        !scanOnly &&
+        !coverageSuppressesScanFlags;
+      const nextMissingClockIn = flag === AttendanceDayFlag.MISSING_CLOCK_IN;
+      const nextMissingClockOut = flag === AttendanceDayFlag.MISSING_CLOCK_OUT;
+
       const nextFlagResolved =
         flag === AttendanceDayFlag.NONE ||
         flag === AttendanceDayFlag.SCAN_AFTER_SEPARATION
@@ -6536,6 +6720,8 @@ export class AttendanceService
           // DAY_OFF / WORKED_ON_DAY_OFF cast until prisma generate after migrate.
           dayStatus: (afterSeparation ? 'NOT_EMPLOYED' : status) as AttendanceDayStatus,
           dayDeduction: inEmployedWindow && !afterSeparation ? deduction : 0,
+          coverageState,
+          coverageRequestId,
           isEarlyLeave: coverageSuppressesScanFlags ? false : isEarlyLeave,
           earlyLeaveMinutes: coverageSuppressesScanFlags ? 0 : earlyLeaveMinutes,
           flag,
@@ -6564,6 +6750,12 @@ export class AttendanceService
                 missingClockOut: false,
               }
             : {}),
+          ...(keepMissingPunchMarkers
+            ? {
+                missingClockIn: nextMissingClockIn,
+                missingClockOut: nextMissingClockOut,
+              }
+            : {}),
           ...scanReview,
           // Leave + scans: HR review queue (Explain days still excludes via leave cover).
           ...(onLeaveButScanned ? { needsReview: true } : {}),
@@ -6574,6 +6766,9 @@ export class AttendanceService
         log.lateMinutes = 0;
         log.missingClockIn = false;
         log.missingClockOut = false;
+      } else if (keepMissingPunchMarkers) {
+        log.missingClockIn = nextMissingClockIn;
+        log.missingClockOut = nextMissingClockOut;
       }
 
       // Keep in-memory logs aligned so month KPIs below use the new holiday flags.
@@ -6700,6 +6895,7 @@ export class AttendanceService
         missingClockOutDays,
         flaggedDays,
         resolvedDays,
+        firstTierPendingDays,
         payableHours: Math.round(payableHours * 100) / 100,
         // earlyDeparture* / forgotToClock* - cast until client regen
         ...({

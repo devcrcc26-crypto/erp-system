@@ -48,6 +48,7 @@ import {
   REVIEW_RECORD_TYPES,
   ReviewRecordTypeIcon,
 } from '@/components/modules/hr/attendance/attendance-review-record-meta';
+import AttendanceRecalcBanner from '@/components/modules/hr/attendance/AttendanceRecalcBanner';
 import AttendanceScanReviewSection from '@/components/modules/hr/attendance/AttendanceScanReviewSection';
 import DataTable from '@/components/ui/DataTable/DataTable';
 import TableEmptyState from '@/components/ui/TableEmptyState';
@@ -247,6 +248,15 @@ export default function AttendanceReviewPageContent({
   const unmatchedRows = batchDetailsQuery.data?.unmatched ?? [];
   const pendingMissing = missingRows.filter(
     (row) => row.resolution === 'PENDING' || row.resolution === 'NEEDS_ENROLMENT',
+  );
+
+  const firstTierPendingTotal = useMemo(
+    () =>
+      records.reduce(
+        (sum, row) => sum + toNumber(row.firstTierPendingDays),
+        0,
+      ),
+    [records],
   );
 
   const summary = useMemo(() => {
@@ -602,6 +612,23 @@ export default function AttendanceReviewPageContent({
         },
       },
       {
+        title: t('pages.hr.attendance.review.firstTierPendingColumn'),
+        key: 'firstTierPendingDays',
+        width: 168,
+        align: 'right',
+        render: (_: unknown, row: AttendanceRecord) => {
+          const days = toNumber(row.firstTierPendingDays);
+          if (days === 0) {
+            return <span className="erp-att-dash">0</span>;
+          }
+          return (
+            <span className="text-[12px] tabular-nums text-amber-800">
+              {formatNumber(days)}
+            </span>
+          );
+        },
+      },
+      {
         title: t('pages.hr.attendance.review.columns.flaggedDays'),
         key: 'flaggedDays',
         width: 160,
@@ -707,7 +734,21 @@ export default function AttendanceReviewPageContent({
         month: monthName,
         year: String(year),
       }),
-      content: t('pages.hr.attendance.review.approveBody'),
+      content: (
+        <div className="flex flex-col gap-3">
+          <p className="m-0">{t('pages.hr.attendance.review.approveBody')}</p>
+          {firstTierPendingTotal > 0 ? (
+            <Alert
+              type="warning"
+              showIcon
+              message={t(
+                'pages.hr.attendance.review.firstTierPendingApproveWarning',
+                { days: formatNumber(firstTierPendingTotal) },
+              )}
+            />
+          ) : null}
+        </div>
+      ),
       okText: t('pages.hr.attendance.review.approveConfirm'),
       cancelText: t('common.cancel'),
       onOk: () =>
@@ -925,6 +966,8 @@ export default function AttendanceReviewPageContent({
             title={banner.message}
           />
         ) : null}
+
+        <AttendanceRecalcBanner />
 
         {approval?.attendanceRecalcStale ? (
           <Alert

@@ -47,6 +47,12 @@ export interface PolicyValues {
   enrolmentGraceWorkingDays: number | null;
   forgotToClockFlagThreshold: number;
   unpaidLeaveCountsRestDays: boolean;
+  /**
+   * true (default): a duty day with exactly one of clock-in / clock-out counts as
+   * HALF_ABSENT (0.5). false: it counts as PRESENT (0); the missing-punch flag
+   * stays visible for HR review.
+   */
+  missingPunchCountsHalfAbsent: boolean;
   // Payroll
   monthDays: number;
   leaverAllowanceMode: 'PRORATED' | 'FULL';
@@ -91,6 +97,7 @@ export const POLICY_DEFAULTS: Readonly<PolicyValues> = Object.freeze({
   enrolmentGraceWorkingDays: 5,
   forgotToClockFlagThreshold: 3,
   unpaidLeaveCountsRestDays: false,
+  missingPunchCountsHalfAbsent: true,
   monthDays: 30,
   leaverAllowanceMode: 'PRORATED',
   // Absences scale transport + monthly bonus by paidDays/employedDays.
@@ -259,6 +266,7 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
   },
   { key: 'forgotToClockFlagThreshold', group: 'ATTENDANCE', adminOnly: false, kind: 'integer', validate: intIn(1, 31) },
   { key: 'unpaidLeaveCountsRestDays', group: 'ATTENDANCE', adminOnly: false, kind: 'boolean', validate: isBool },
+  { key: 'missingPunchCountsHalfAbsent', group: 'ATTENDANCE', adminOnly: false, kind: 'boolean', validate: isBool },
   // The joiner/leaver/renewal day-split rules are built on a 30-day month.
   { key: 'monthDays', group: 'PAYROLL', adminOnly: false, kind: 'integer', locked: true, validate: exactly(30) },
   {

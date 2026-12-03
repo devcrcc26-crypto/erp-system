@@ -24,6 +24,13 @@ import {
   type PolicyVersionRow,
 } from '../../../shared/policy/policy-reader.util';
 import { todayInAddisUtc } from '../../../shared/employment/separation-dates.util';
+import {
+  AttendanceRecalcJobService,
+  type AttendanceRecalcPreview,
+} from '../../attendance/application/services/attendance-recalc-job.service';
+
+/** Policy keys whose change rewrites stored attendance (background recalculation). */
+export const ATTENDANCE_RECALC_POLICY_KEYS: readonly PolicyKey[] = ['missingPunchCountsHalfAbsent'];
 
 type Ctx = { companyId: string; userId: string };
 
@@ -77,6 +84,15 @@ export interface SavePolicyInput {
   confirmAffectedRuns?: boolean;
 }
 
+export interface PolicyPreviewResult {
+  affectedRuns: AffectedRun[];
+  /** Only for keys in {@link ATTENDANCE_RECALC_POLICY_KEYS}. */
+  attendanceRecalc?: AttendanceRecalcPreview;
+}
+
+/** Save response; jobId is set when a background attendance recalculation was started. */
+export type SavePolicyResult = PolicyListItem & { jobId?: string };
+
 const ymd = (d: Date): string => d.toISOString().slice(0, 10);
 const monthIndex = (year: number, month: number): number => year * 12 + (month - 1);
 
@@ -88,6 +104,7 @@ export class PolicySettingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly attendanceRecalcJobs: AttendanceRecalcJobService,
   ) {}
 
   async list(ctx: Ctx): Promise<{
@@ -156,16 +173,24 @@ export class PolicySettingsService {
     };
   }
 
-  async preview(ctx: Ctx, key: string, effectiveFromRaw: string): Promise<{ affectedRuns: AffectedRun[] }> {
+  async preview(ctx: Ctx, key: string, effectiveFromRaw: string): Promise<PolicyPreviewResult> {
     const definition = this.requireDefinition(key);
     if (definition.immediate) {
       return { affectedRuns: [] };
     }
     const effectiveFrom = this.parseEffectiveFrom(effectiveFromRaw);
-    return { affectedRuns: await this.affectedRuns(ctx.companyId, definition, effectiveFrom) };
+    const affectedRuns = await this.affectedRuns(ctx.companyId, definition, effectiveFrom);
+    if (!this.rewritesAttendance(definition)) {
+      return { affectedRuns };
+    }
+    const until = await this.nextVersionMonthIndex(ctx.companyId, definition.key, effectiveFrom);
+    return {
+      affectedRuns,
+      attendanceRecalc: await this.attendanceRecalcJobs.preview(ctx.companyId, effectiveFrom, until),
+    };
   }
 
-  async save(ctx: Ctx, key: string, input: SavePolicyInput): Promise<PolicyListItem> {
+  async save(ctx: Ctx, key: string, input: SavePolicyInput): Promise<SavePolicyResult> {
     const definition = this.requireDefinition(key);
     const roles = await this.roleNames(ctx);
     if (!this.canEdit(roles)) {
@@ -247,11 +272,59 @@ export class PolicySettingsService {
       `[PolicySettings] ${definition.key} from ${ymd(effectiveFrom)} saved by ${ctx.userId}; ${affected.length} run(s) affected`,
     );
 
+    const jobId = this.rewritesAttendance(definition)
+      ? await this.startAttendanceRecalc(ctx, definition.key, effectiveFrom)
+      : undefined;
+
     const list = await this.list(ctx);
-    return list.items.find((i) => i.key === definition.key)!;
+    const item = list.items.find((i) => i.key === definition.key)!;
+    return jobId ? { ...item, jobId } : item;
   }
 
   // ── helpers ─────────────────────────────────────────────────────────────
+
+  private rewritesAttendance(definition: PolicyDefinition): boolean {
+    return ATTENDANCE_RECALC_POLICY_KEYS.includes(definition.key);
+  }
+
+  /**
+   * Creates the background recalculation job for a saved version. The loop runs
+   * after this returns; a failure to start it never undoes the saved policy.
+   */
+  private async startAttendanceRecalc(
+    ctx: Ctx,
+    key: PolicyKey,
+    effectiveFrom: Date,
+  ): Promise<string | undefined> {
+    try {
+      const until = await this.nextVersionMonthIndex(ctx.companyId, key, effectiveFrom);
+      const started = await this.attendanceRecalcJobs.enqueue({
+        companyId: ctx.companyId,
+        userId: ctx.userId,
+        policyKey: key,
+        fromMonthStart: effectiveFrom,
+        untilMonthIndexExclusive: until,
+      });
+      return started?.jobId;
+    } catch (error) {
+      this.logger.error(
+        `[PolicySettings] ${key}: could not start attendance recalculation: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return undefined;
+    }
+  }
+
+  /** Month index of the next later saved version of a key (Infinity when none). */
+  private async nextVersionMonthIndex(companyId: string, key: PolicyKey, effectiveFrom: Date): Promise<number> {
+    const nextVersion = await this.prisma.policySetting.findFirst({
+      where: { companyId, key, effectiveFrom: { gt: effectiveFrom } },
+      orderBy: { effectiveFrom: 'asc' },
+      select: { effectiveFrom: true },
+    });
+    return nextVersion
+      ? monthIndex(nextVersion.effectiveFrom.getUTCFullYear(), nextVersion.effectiveFrom.getUTCMonth() + 1)
+      : Number.POSITIVE_INFINITY;
+  }
 
   private canEdit(roles: readonly string[]): boolean {
     return (

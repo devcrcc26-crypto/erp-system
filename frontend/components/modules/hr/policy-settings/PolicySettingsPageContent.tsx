@@ -32,6 +32,7 @@ import {
 } from '@/lib/api/policy-settings';
 import { usePolicySettings, useSavePolicy } from '@/lib/query/policy-settings';
 import { LIST_PAGE_V2 } from '@/components/ui/list-page-v2';
+import AttendanceRecalcBanner from '@/components/modules/hr/attendance/AttendanceRecalcBanner';
 
 const PAGE_V2 = `erp-pro-list-page erp-users-page erp-policy-settings-v2 ${LIST_PAGE_V2}`;
 
@@ -366,9 +367,12 @@ function ValueEditor({
 function EditPolicyModal({
   item,
   onClose,
+  onRecalcStarted,
 }: {
   item: PolicyItem;
   onClose: () => void;
+  /** Called with the background attendance recalculation job id, when one started. */
+  onRecalcStarted: (jobId: string) => void;
 }): React.ReactNode {
   const { t } = useEpcTranslation();
   const messageApi = useAppMessage();
@@ -388,13 +392,14 @@ function EditPolicyModal({
     enabled: !item.immediate,
   });
   const affected = preview.data?.affectedRuns ?? [];
+  const recalc = preview.data?.attendanceRecalc;
   const name = t(`${P}.keys.${item.key}.title`);
   const canSave =
     reason.trim().length >= 3 && !jsonError && (affected.length === 0 || confirmed);
 
   async function submit(): Promise<void> {
     try {
-      await save.mutateAsync({
+      const saved = await save.mutateAsync({
         key: item.key,
         payload: {
           value,
@@ -404,6 +409,9 @@ function EditPolicyModal({
         },
       });
       messageApi.success(t(`${P}.saved`));
+      if (saved.jobId) {
+        onRecalcStarted(saved.jobId);
+      }
       onClose();
     } catch (error) {
       messageApi.error(error instanceof ApiRequestError ? error.message : t(`${P}.saveError`));
@@ -505,6 +513,37 @@ function EditPolicyModal({
                 {t(`${P}.confirmAffected`)}
               </Checkbox>
             </div>
+          }
+        />
+      ) : null}
+      {recalc ? (
+        <Alert
+          type="info"
+          showIcon
+          className="erp-policy-modal-alert"
+          title={t(`${P}.recalcPreviewTitle`)}
+          description={
+            recalc.openMonths + recalc.lockedMonths === 0 ? (
+              t(`${P}.recalcPreviewNone`)
+            ) : (
+              <div className="flex flex-col gap-1">
+                <span>
+                  {t(`${P}.recalcPreviewSummary`, {
+                    open: recalc.openMonths,
+                    locked: recalc.lockedMonths,
+                  })}
+                </span>
+                {recalc.monthLabels.length > 0 ? (
+                  <span>
+                    {t(`${P}.recalcPreviewMonths`, {
+                      months: recalc.monthLabels
+                        .map((label) => monthLabel(`${label}-01`))
+                        .join(', '),
+                    })}
+                  </span>
+                ) : null}
+              </div>
+            )
           }
         />
       ) : null}
@@ -689,6 +728,7 @@ export default function PolicySettingsPageContent(): React.ReactNode {
   const [activeGroup, setActiveGroup] = useState<PolicyGroup>('ATTENDANCE');
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [historyKey, setHistoryKey] = useState<string | null>(null);
+  const [recalcJobId, setRecalcJobId] = useState<string | null>(null);
   const data = query.data;
   const byKey = useMemo(
     () => new Map((data?.items ?? []).map((i) => [i.key, i])),
@@ -731,6 +771,8 @@ export default function PolicySettingsPageContent(): React.ReactNode {
       {!data.canEdit ? (
         <Alert type="info" showIcon title={t(`${P}.readOnlyNotice`)} />
       ) : null}
+
+      <AttendanceRecalcBanner jobId={recalcJobId} />
 
       <div className="erp-policy-tabbar-card erp-brand-hero">
         <div
@@ -776,7 +818,11 @@ export default function PolicySettingsPageContent(): React.ReactNode {
       </div>
 
       {editing ? (
-        <EditPolicyModal item={editing} onClose={() => setEditingKey(null)} />
+        <EditPolicyModal
+          item={editing}
+          onClose={() => setEditingKey(null)}
+          onRecalcStarted={setRecalcJobId}
+        />
       ) : null}
       {historyItem ? (
         <HistoryModal item={historyItem} onClose={() => setHistoryKey(null)} />

@@ -802,6 +802,13 @@ export class SiteAssignmentService
         });
       }
     });
+    // A first-tier approval stops covering the days once the request is cancelled.
+    await this.recalculateForRange(
+      companyId,
+      row.employeeId,
+      row.startDate,
+      row.endDate,
+    );
     await this.writeAudit(
       companyId,
       userId,
@@ -1098,7 +1105,12 @@ export class SiteAssignmentService
       },
     });
 
-    if (decision === 'APPROVED' || decision === 'REJECTED') {
+    // RETURNED also recalculates: a first-tier approval stops covering the days.
+    if (
+      decision === 'APPROVED' ||
+      decision === 'REJECTED' ||
+      decision === 'RETURNED'
+    ) {
       await this.recalculateForRange(
         row.companyId,
         row.employeeId,

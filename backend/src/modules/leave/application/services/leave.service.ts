@@ -603,6 +603,12 @@ export class LeaveService
         leave.startDate ?? now,
         Number(leave.days ?? 0),
       );
+      // A first-tier approval stops covering the days once the request is cancelled.
+      await this.recalculateAttendanceForLeavePeriods(
+        companyId,
+        leave.employeeId,
+        leave.periods,
+      );
     }
     if (isApproved) {
       await this.leaveLedger.reverseLeaveUsed(leave.id, userId);

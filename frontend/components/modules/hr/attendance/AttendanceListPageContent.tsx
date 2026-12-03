@@ -27,6 +27,7 @@ import { useRouter } from 'next/navigation';
 import AttendanceAwaitingEnrolment from '@/components/modules/hr/attendance/AttendanceAwaitingEnrolment';
 import AttendanceDailyLogsDrawer from '@/components/modules/hr/attendance/AttendanceDailyLogsDrawer';
 import AttendanceImportModal from '@/components/modules/hr/attendance/AttendanceImportModal';
+import AttendanceRecalcBanner from '@/components/modules/hr/attendance/AttendanceRecalcBanner';
 import AttendanceStatBar from '@/components/modules/hr/attendance/AttendanceStatBar';
 import AttendanceTable from '@/components/modules/hr/attendance/AttendanceTable';
 import HrListActions from '@/components/modules/hr/import-export/HrListActions';
@@ -198,6 +199,8 @@ export default function AttendanceListPageContent(): React.ReactNode {
           }
         />
       ) : null}
+
+      <AttendanceRecalcBanner enabled={canViewHr} />
 
       <section
         className="erp-employees-hero"

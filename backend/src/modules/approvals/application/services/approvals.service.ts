@@ -79,6 +79,7 @@ import {
   isAutoApproveExcludedCategory,
 } from '../../../../shared/config/auto-approve.mode';
 import { ApprovalDecisionRegistry } from './approval-decision-registry.service';
+import { isTierDecisionSatisfied } from '../utils/tier-satisfaction.util';
 import { isOnBehalfCreator } from '../utils/on-behalf-approval.util';
 import {
   ApprovalResolverService,
@@ -1317,6 +1318,7 @@ export class ApprovalsService {
         },
         excludeRecipientIds: [userId],
       });
+      await this.notifyFirstTierCoverage(request.id, tier.tierOrder);
     } else {
       if (request.requestedBy !== userId) {
         await this.notifySafe(request.companyId, userId, {
@@ -1512,7 +1514,7 @@ export class ApprovalsService {
           },
           orderBy: { tierOrder: 'asc' },
           take: 1,
-          select: { id: true },
+          select: { id: true, tierOrder: true },
         },
       },
     });
@@ -1548,6 +1550,7 @@ export class ApprovalsService {
         },
         excludeRecipientIds: [approverUserId],
       });
+      await this.notifyFirstTierCoverage(request.id, tier.tierOrder);
       return { tierId: tier.id, completed: false };
     }
 
@@ -1897,6 +1900,7 @@ export class ApprovalsService {
         variables: { requestId: request.id },
         excludeRecipientIds: [userId],
       });
+      await this.notifyFirstTierCoverage(request.id, tier.tierOrder);
     } else if (shouldAdvance) {
       if (request.requestedBy !== userId) {
         await this.notifySafe(request.companyId, userId, {
@@ -2216,6 +2220,10 @@ export class ApprovalsService {
         companyId,
       );
     }
+
+    // Chain re-entered: coverage drops when tier 1 restarts and returns when
+    // the first tier is still approved (returned at a later tier).
+    await this.notifyResubmitCoverage(request.id);
 
     await this.notifyApprovalPending(companyId, userId, resumeTier, {
       subject: `Resubmitted for approval - ${request.requestNumber}`,
@@ -3112,21 +3120,61 @@ export class ApprovalsService {
     return null;
   }
 
+  /**
+   * After an intermediate approval: when the tier that just approved is the
+   * first tier of the chain, tell coverage listeners (attendance) to recalculate.
+   * Never fails the approval — coverage recalculation is best-effort here.
+   */
+  private async notifyFirstTierCoverage(
+    requestId: string,
+    approvedTierOrder: number,
+  ): Promise<void> {
+    try {
+      const first = await this.prisma.approvalTier.findFirst({
+        where: { requestId },
+        orderBy: { tierOrder: 'asc' },
+        select: { tierOrder: true },
+      });
+      if (first?.tierOrder !== approvedTierOrder) {
+        return;
+      }
+      await this.decisionRegistry.notifyCoverageChanged(
+        requestId,
+        'FIRST_TIER_APPROVED',
+      );
+    } catch (error: unknown) {
+      this.logger.warn(
+        `First-tier coverage notification failed for ${requestId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * After a returned request is resubmitted, tell coverage listeners to
+   * recalculate. Never fails the resubmission.
+   */
+  private async notifyResubmitCoverage(requestId: string): Promise<void> {
+    try {
+      await this.decisionRegistry.notifyCoverageChanged(
+        requestId,
+        'RESUBMITTED',
+      );
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Resubmit coverage notification failed for ${requestId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
   private tierIsSatisfied(tier: {
     decision: ApprovalTierDecision;
     conditions: Prisma.JsonValue;
   }): boolean {
-    if (tier.decision === ApprovalTierDecision.APPROVED) {
-      return true;
-    }
-    if (tier.decision === ApprovalTierDecision.SKIPPED) {
-      return true;
-    }
-    if (tier.decision === ApprovalTierDecision.CONDITIONALLY_APPROVED) {
-      const conditions = this.parseConditions(tier.conditions);
-      return conditions.length > 0 && conditions.every((c) => c.resolved);
-    }
-    return false;
+    return isTierDecisionSatisfied(tier.decision, tier.conditions);
   }
 
   private async notifySafe(

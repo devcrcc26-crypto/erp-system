@@ -1058,8 +1058,13 @@ export class WorkFromHomeDayService
       },
     });
 
-    if (removedDates.length > 0 && formData.employeeId) {
-      await this.recalculateDates(companyId, removedDates, formData.employeeId);
+    if (formData.employeeId) {
+      // Open requests recalculate too: a first-tier approval stops covering the
+      // requested days once the request is cancelled.
+      const affected = isOpen ? workFromHomeFormDates(formData) : removedDates;
+      if (affected.length > 0) {
+        await this.recalculateDates(companyId, affected, formData.employeeId);
+      }
     }
     return { status: ApprovalRequestStatus.CANCELLED, removedDates };
   }
@@ -1068,10 +1073,6 @@ export class WorkFromHomeDayService
     approvalRequestId: string,
     decision: ApprovalFinalDecision,
   ): Promise<void> {
-    if (decision !== 'APPROVED' && decision !== 'REJECTED') {
-      return;
-    }
-
     const approval = await this.prisma.approvalRequest.findFirst({
       where: activeOnly({ id: approvalRequestId }),
       include: {
@@ -1114,7 +1115,11 @@ export class WorkFromHomeDayService
         },
       });
     }
-    // Rejected: no day rows were created, nothing to remove.
+    // Rejected / returned: no day rows were created, nothing to remove. Recalculate
+    // so a first-tier approval stops covering the requested days.
+    if (decision === 'REJECTED' || decision === 'RETURNED') {
+      await this.recalculateDates(approval.companyId, dates, formData.employeeId);
+    }
   }
 
   /**

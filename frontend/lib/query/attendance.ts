@@ -13,8 +13,10 @@ import {
   createFieldMovementLog,
   removeFieldMovementDraftDay,
   upsertFieldMovementDraftEntries,
+  getActiveAttendanceRecalcJob,
   getAttendanceImportHistory,
   getAttendanceMonthlyApproval,
+  getAttendanceRecalcJob,
   getAwaitingEnrolment,
   getEmployeeAttendance,
   getEmployeeAttendanceDailyLogs,
@@ -60,6 +62,9 @@ export const attendanceKeys = {
   history: () => [...attendanceKeys.all, 'import-history'] as const,
   awaitingEnrolment: () =>
     [...attendanceKeys.all, 'awaiting-enrolment'] as const,
+  recalcJobs: () => [...attendanceKeys.all, 'recalc-jobs'] as const,
+  recalcJobActive: () => [...attendanceKeys.recalcJobs(), 'active'] as const,
+  recalcJob: (id: string) => [...attendanceKeys.recalcJobs(), id] as const,
   monthlyApproval: (month: number, year: number) =>
     [...attendanceKeys.all, 'monthly-approval', month, year] as const,
   employeeDailyLogs: (employeeId: string, month: number, year: number) =>
@@ -201,6 +206,44 @@ export function useAttendanceMonthlyApproval(
     queryFn: () => getAttendanceMonthlyApproval(month, year),
     enabled,
     retry: false,
+  });
+}
+
+/** Poll every few seconds while a recalculation is in flight. */
+const RECALC_JOB_POLL_MS = 3000;
+/** Idle check for a job started elsewhere (lightweight). */
+const RECALC_JOB_IDLE_POLL_MS = 30000;
+
+/**
+ * Latest pending / running background recalculation for the company.
+ * Polls quickly while a job is active and slowly when idle.
+ */
+export function useActiveAttendanceRecalcJob(enabled = true) {
+  return useQuery({
+    queryKey: attendanceKeys.recalcJobActive(),
+    queryFn: getActiveAttendanceRecalcJob,
+    enabled,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.job ? RECALC_JOB_POLL_MS : RECALC_JOB_IDLE_POLL_MS,
+  });
+}
+
+/**
+ * One recalculation job; polls until it completes or fails.
+ */
+export function useAttendanceRecalcJob(id: string | null | undefined) {
+  return useQuery({
+    queryKey: attendanceKeys.recalcJob(id ?? ''),
+    queryFn: () => getAttendanceRecalcJob(id as string),
+    enabled: Boolean(id),
+    retry: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === 'COMPLETED' || status === 'FAILED'
+        ? false
+        : RECALC_JOB_POLL_MS;
+    },
   });
 }
 

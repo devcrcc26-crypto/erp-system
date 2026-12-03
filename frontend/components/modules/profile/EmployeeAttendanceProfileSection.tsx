@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Select, Skeleton, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { CalendarOutlined } from '@ant-design/icons';
+import FirstTierCoverageBadge from '@/components/modules/hr/attendance/FirstTierCoverageBadge';
 import FieldMovementForm from '@/components/modules/profile/FieldMovementForm';
 import ProfileContractPeriodSelect from '@/components/modules/profile/ProfileContractPeriodSelect';
 import { useEpcTranslation } from '@/hooks/use-epc-translation';
@@ -184,7 +185,10 @@ function DailyLogsTable({
       key: 'status',
       width: 120,
       render: (_: unknown, row: AttendanceDailyLog) => (
-        <Tag>{dayStatusLabel(row, t)}</Tag>
+        <div className="flex flex-col items-start gap-1">
+          <Tag>{dayStatusLabel(row, t)}</Tag>
+          <FirstTierCoverageBadge log={row} />
+        </div>
       ),
     },
     {

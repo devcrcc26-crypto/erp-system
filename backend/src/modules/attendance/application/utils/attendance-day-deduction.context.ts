@@ -11,11 +11,21 @@ import {
 import { dateToYyyyMmDd } from '../services/attendance-leave.util';
 import { siteNameForDate as resolveSiteNameForDate } from '../../../site-assignment/application/utils/site-assignment.util';
 import {
+  type CoverageMeta,
+  type CoverageSource,
   type DayDeductionContext,
   type DayDeductionDayInput,
   type FieldMovementCoverage,
   type LeaveDayPortion,
 } from './day-deduction.util';
+import {
+  DateCoverageLedger,
+  OPEN_COVERAGE_REQUEST_STATUSES,
+  OPEN_COVERAGE_SOURCE_STATUSES,
+  clampedDateKeys,
+  isFirstTierCoverageActive,
+} from './first-tier-coverage.util';
+import { workFromHomeFormDates } from '../../../work-schedule/application/services/work-from-home-range.util';
 import {
   fieldMovementCoverageFromEntryStatus,
   mergeFieldMovementCoverage,
@@ -40,6 +50,8 @@ export interface LoadedDeductionData {
     appliesToNationality: string;
   }>;
   wfhDays: Array<{
+    /** Applied WorkFromHomeDay row id (coverage provenance). */
+    id?: string;
     date: Date;
     scope: string;
     departmentIds: string[];
@@ -56,7 +68,94 @@ export interface LoadedDeductionData {
     startDate: Date;
     endDate: Date;
     siteName: string;
+    /** Set for loader-built rows; absent rows are treated as fully approved. */
+    coverage?: CoverageMeta;
   }>;
+  /**
+   * Open WFH approval requests whose first tier approved: date (YYYY-MM-DD)
+   * → approval request id. Fully applied days stay in {@link wfhDays}.
+   */
+  firstTierWfhDates?: ReadonlyMap<string, string>;
+  /**
+   * Coverage provenance per source and date (leave, unpaid leave and field
+   * movement). WFH and site provenance is derived from the rows above.
+   */
+  coverageMeta?: Partial<
+    Record<'LEAVE' | 'UNPAID_LEAVE' | 'FIELD_MOVEMENT', ReadonlyMap<string, CoverageMeta>>
+  >;
+}
+
+type CoverageLeaveRow = {
+  id: string;
+  approvalRequestId: string | null;
+  leaveType: string;
+  periods: Array<{
+    startDate: Date;
+    endDate: Date;
+    dayPortion: string | null;
+  }>;
+};
+
+/**
+ * Merges leave periods into portion maps and records coverage provenance.
+ * `fullOnly` tracks portions provided by fully approved leave so a merged
+ * half-day pair that needs an open request is reported as FIRST_TIER_APPROVED.
+ */
+function accumulateLeaveCoverage(
+  rows: ReadonlyArray<CoverageLeaveRow>,
+  firstTier: boolean,
+  monthStart: Date,
+  monthEnd: Date,
+  state: {
+    paid: Map<string, LeaveDayPortion>;
+    unpaid: Map<string, LeaveDayPortion>;
+    paidFullOnly: Map<string, LeaveDayPortion>;
+    unpaidFullOnly: Map<string, LeaveDayPortion>;
+    paidLedger: DateCoverageLedger;
+    unpaidLedger: DateCoverageLedger;
+  },
+): void {
+  for (const leave of rows) {
+    const unpaid = leave.leaveType === 'UNPAID';
+    const target = unpaid ? state.unpaid : state.paid;
+    const fullOnly = unpaid ? state.unpaidFullOnly : state.paidFullOnly;
+    const ledger = unpaid ? state.unpaidLedger : state.paidLedger;
+    const requestId = leave.approvalRequestId ?? leave.id;
+    for (const period of leave.periods) {
+      const portion = (period.dayPortion ?? 'FULL') as LeaveDayPortion;
+      for (const key of clampedDateKeys(
+        period.startDate,
+        period.endDate,
+        monthStart,
+        monthEnd,
+        dateToYyyyMmDd,
+      )) {
+        mergeLeavePortionOnDate(target, key, portion);
+        if (firstTier) {
+          ledger.markFirstTier(key, requestId);
+        } else {
+          mergeLeavePortionOnDate(fullOnly, key, portion);
+          ledger.markFullyApproved(key, requestId);
+        }
+      }
+    }
+  }
+}
+
+function leaveMetaMap(
+  merged: ReadonlyMap<string, LeaveDayPortion>,
+  fullOnly: ReadonlyMap<string, LeaveDayPortion>,
+  ledger: DateCoverageLedger,
+): Map<string, CoverageMeta> {
+  const result = new Map<string, CoverageMeta>();
+  for (const [key, portion] of merged.entries()) {
+    // Fully approved wins only when it alone yields the merged portion.
+    const meta = ledger.get(key, fullOnly.get(key) === portion);
+    if (meta) {
+      result.set(key, meta);
+    }
+  }
+  return result;
 }
 
 /**
@@ -94,6 +193,7 @@ export async function loadDeductionDataForMonth(
       date: { gte: monthStart, lte: monthEnd },
     },
     select: {
+      id: true,
       date: true,
       scope: true,
       departmentIds: true,
@@ -101,51 +201,83 @@ export async function loadDeductionDataForMonth(
     },
   });
 
+  const tierSelect = {
+    select: { tierOrder: true, decision: true, conditions: true },
+  } as const;
+  const requestCoverageSelect = {
+    select: { status: true, tiers: tierSelect },
+  } as const;
+  const leavePeriodSelect = {
+    select: { startDate: true, endDate: true, dayPortion: true },
+  } as const;
+  const leavePeriodsOverlap = {
+    some: {
+      startDate: { lte: monthEnd },
+      endDate: { gte: monthStart },
+    },
+  } as const;
+
   const leaveRows = await db.leaveRequest.findMany({
     where: {
       companyId,
       employeeId: employee.id,
       status: 'APPROVED',
       deletedAt: null,
-      periods: {
-        some: {
-          startDate: { lte: monthEnd },
-          endDate: { gte: monthStart },
-        },
-      },
+      periods: leavePeriodsOverlap,
     },
     select: {
+      id: true,
+      approvalRequestId: true,
       leaveType: true,
-      periods: {
-        select: { startDate: true, endDate: true, dayPortion: true },
-      },
+      periods: leavePeriodSelect,
     },
   });
 
+  // Open leave with an approved first tier covers the days like approved leave.
+  const openLeaveRows = await db.leaveRequest.findMany({
+    where: {
+      companyId,
+      employeeId: employee.id,
+      status: { in: [...OPEN_COVERAGE_SOURCE_STATUSES] },
+      approvalRequestId: { not: null },
+      deletedAt: null,
+      periods: leavePeriodsOverlap,
+    },
+    select: {
+      id: true,
+      approvalRequestId: true,
+      leaveType: true,
+      periods: leavePeriodSelect,
+      approvalRequest: requestCoverageSelect,
+    },
+  });
+  const firstTierLeaveRows = openLeaveRows.filter((row) =>
+    isFirstTierCoverageActive(row.approvalRequest),
+  );
+
   const approvedLeavePortions = new Map<string, LeaveDayPortion>();
   const unpaidLeavePortions = new Map<string, LeaveDayPortion>();
-  for (const leave of leaveRows) {
-    const target =
-      leave.leaveType === 'UNPAID'
-        ? unpaidLeavePortions
-        : approvedLeavePortions;
-    for (const period of leave.periods) {
-      const portion = (period.dayPortion ?? 'FULL') as LeaveDayPortion;
-      const cursor = new Date(
-        Math.max(period.startDate.getTime(), monthStart.getTime()),
-      );
-      const end = Math.min(period.endDate.getTime(), monthEnd.getTime());
-      while (cursor.getTime() <= end) {
-        const key = dateToYyyyMmDd(cursor);
-        mergeLeavePortionOnDate(target, key, portion);
-        cursor.setUTCDate(cursor.getUTCDate() + 1);
-      }
-    }
-  }
+  const leaveState = {
+    paid: approvedLeavePortions,
+    unpaid: unpaidLeavePortions,
+    paidFullOnly: new Map<string, LeaveDayPortion>(),
+    unpaidFullOnly: new Map<string, LeaveDayPortion>(),
+    paidLedger: new DateCoverageLedger(),
+    unpaidLedger: new DateCoverageLedger(),
+  };
+  accumulateLeaveCoverage(leaveRows, false, monthStart, monthEnd, leaveState);
+  accumulateLeaveCoverage(
+    firstTierLeaveRows,
+    true,
+    monthStart,
+    monthEnd,
+    leaveState,
+  );
 
   const dailyLogIds = [...dailyLogIdsByDate.values()];
   const fieldMovementByDate = new Map<string, FieldMovementCoverage>();
   const earlyDepartureWaiverByDate = new Map<string, FieldMovementCoverage>();
+  const fieldMovementLedger = new DateCoverageLedger();
   if (dailyLogIds.length > 0) {
     const entries = await db.fieldMovementEntry.findMany({
       where: { dailyLogId: { in: dailyLogIds } },
@@ -153,7 +285,14 @@ export async function loadDeductionDataForMonth(
         dailyLogId: true,
         reason: true,
         status: true,
-        log: { select: { status: true } },
+        log: {
+          select: {
+            id: true,
+            status: true,
+            approvalRequestId: true,
+            approvalRequest: requestCoverageSelect,
+          },
+        },
       },
     });
     for (const [dateKey, logId] of dailyLogIdsByDate.entries()) {
@@ -162,7 +301,20 @@ export async function loadDeductionDataForMonth(
       let waiver: FieldMovementCoverage = 'NONE';
       for (const entry of related) {
         const entryStatus = entry.status ?? entry.log.status;
-        const next = fieldMovementCoverageFromEntryStatus(entryStatus);
+        let next = fieldMovementCoverageFromEntryStatus(entryStatus);
+        const requestId = entry.log.approvalRequestId ?? entry.log.id;
+        if (next === 'APPROVED') {
+          fieldMovementLedger.markFullyApproved(dateKey, requestId);
+        } else if (
+          next === 'PENDING' &&
+          (entryStatus === 'SUBMITTED' || entryStatus === 'IN_REVIEW') &&
+          isFirstTierCoverageActive(entry.log.approvalRequest)
+        ) {
+          // First tier approved while the request stays open: treat like
+          // approved for deduction; only the coverage state differs.
+          next = 'APPROVED';
+          fieldMovementLedger.markFirstTier(dateKey, requestId);
+        }
         coverage = mergeFieldMovementCoverage(coverage, next);
         const isEarlyWaiver =
           entry.reason === 'FIELD_VISIT' || entry.reason === 'EARLY_LEAVE';
@@ -175,6 +327,13 @@ export async function loadDeductionDataForMonth(
     }
   }
 
+  const siteSelect = {
+    id: true,
+    approvalRequestId: true,
+    startDate: true,
+    endDate: true,
+    siteName: true,
+  } as const;
   const siteRows = await db.siteAssignment.findMany({
     where: {
       companyId,
@@ -184,12 +343,47 @@ export async function loadDeductionDataForMonth(
       startDate: { lte: monthEnd },
       endDate: { gte: monthStart },
     },
-    select: {
-      startDate: true,
-      endDate: true,
-      siteName: true,
-    },
+    select: siteSelect,
   });
+  const openSiteRows = await db.siteAssignment.findMany({
+    where: {
+      companyId,
+      employeeId: employee.id,
+      status: { in: [...OPEN_COVERAGE_SOURCE_STATUSES] },
+      approvalRequestId: { not: null },
+      deletedAt: null,
+      startDate: { lte: monthEnd },
+      endDate: { gte: monthStart },
+    },
+    select: { ...siteSelect, approvalRequest: requestCoverageSelect },
+  });
+  const firstTierSiteRows = openSiteRows.filter((row) =>
+    isFirstTierCoverageActive(row.approvalRequest),
+  );
+
+  // Open WFH requests (formData.employeeId) with an approved first tier.
+  const openWfhRequests = await db.approvalRequest.findMany({
+    where: {
+      companyId,
+      deletedAt: null,
+      status: { in: [...OPEN_COVERAGE_REQUEST_STATUSES] },
+      category: { code: 'WORK_FROM_HOME' },
+      formData: { path: ['employeeId'], equals: employee.id },
+    },
+    select: { id: true, status: true, formData: true, tiers: tierSelect },
+  });
+  const firstTierWfhDates = new Map<string, string>();
+  const monthPrefix = `${year}-${String(month).padStart(2, '0')}-`;
+  for (const request of openWfhRequests) {
+    if (!isFirstTierCoverageActive(request)) {
+      continue;
+    }
+    for (const key of workFromHomeFormDates(request.formData)) {
+      if (key.startsWith(monthPrefix) && !firstTierWfhDates.has(key)) {
+        firstTierWfhDates.set(key, request.id);
+      }
+    }
+  }
 
   return {
     holidays,
@@ -198,12 +392,53 @@ export async function loadDeductionDataForMonth(
     unpaidLeavePortions,
     fieldMovementByDate,
     earlyDepartureWaiverByDate,
-    siteAssignments: siteRows.map((row) => ({
-      startDate: row.startDate,
-      endDate: row.endDate,
-      siteName: row.siteName,
-    })),
+    // Fully approved rows first so they win overlapping first-tier rows.
+    siteAssignments: [
+      ...siteRows.map((row) => ({
+        startDate: row.startDate,
+        endDate: row.endDate,
+        siteName: row.siteName,
+        coverage: {
+          state: 'FULLY_APPROVED' as const,
+          requestId: row.approvalRequestId ?? row.id,
+        },
+      })),
+      ...firstTierSiteRows.map((row) => ({
+        startDate: row.startDate,
+        endDate: row.endDate,
+        siteName: row.siteName,
+        coverage: {
+          state: 'FIRST_TIER_APPROVED' as const,
+          requestId: row.approvalRequestId ?? row.id,
+        },
+      })),
+    ],
+    firstTierWfhDates,
+    coverageMeta: {
+      LEAVE: leaveMetaMap(
+        approvedLeavePortions,
+        leaveState.paidFullOnly,
+        leaveState.paidLedger,
+      ),
+      UNPAID_LEAVE: leaveMetaMap(
+        unpaidLeavePortions,
+        leaveState.unpaidFullOnly,
+        leaveState.unpaidLedger,
+      ),
+      FIELD_MOVEMENT: ledgerToMap(fieldMovementLedger),
+    },
   };
+}
+
+function ledgerToMap(ledger: DateCoverageLedger): Map<string, CoverageMeta> {
+  const result = new Map<string, CoverageMeta>();
+  for (const key of ledger.keys()) {
+    const meta = ledger.get(key);
+    if (meta) {
+      result.set(key, meta);
+    }
+  }
+  return result;
 }
 
 function mergeLeavePortionOnDate(
@@ -273,6 +508,91 @@ export function matchedPublicHolidayForEmployee(
   );
 }
 
+const FULLY_APPROVED_WITHOUT_REQUEST: CoverageMeta = {
+  state: 'FULLY_APPROVED',
+  requestId: null,
+};
+
+/**
+ * Coverage provenance for a date. Fully applied rows (WFH days, approved
+ * leave / site / field movement) are FULLY_APPROVED; open requests whose
+ * first tier approved are FIRST_TIER_APPROVED. Without `source`, the first
+ * source that covers the date wins, strongest state first.
+ */
+function coverageMetaFor(
+  employee: EmployeeDeductionProfile,
+  data: LoadedDeductionData,
+  date: Date,
+  source?: CoverageSource,
+): CoverageMeta | null {
+  if (source === undefined) {
+    const sources: CoverageSource[] = [
+      'UNPAID_LEAVE',
+      'LEAVE',
+      'WORK_FROM_HOME',
+      'SITE_ASSIGNMENT',
+      'FIELD_MOVEMENT',
+    ];
+    let firstTier: CoverageMeta | null = null;
+    for (const candidate of sources) {
+      const meta = coverageMetaFor(employee, data, date, candidate);
+      if (meta?.state === 'FULLY_APPROVED') {
+        return meta;
+      }
+      firstTier = firstTier ?? meta;
+    }
+    return firstTier;
+  }
+
+  const key = dateToYyyyMmDd(date);
+  switch (source) {
+    case 'LEAVE':
+      return (
+        data.coverageMeta?.LEAVE?.get(key) ??
+        (data.approvedLeavePortions.has(key)
+          ? FULLY_APPROVED_WITHOUT_REQUEST
+          : null)
+      );
+    case 'UNPAID_LEAVE':
+      return (
+        data.coverageMeta?.UNPAID_LEAVE?.get(key) ??
+        (data.unpaidLeavePortions.has(key)
+          ? FULLY_APPROVED_WITHOUT_REQUEST
+          : null)
+      );
+    case 'WORK_FROM_HOME': {
+      const row = data.wfhDays.find((candidate) =>
+        wfhAppliesToEmployee(candidate, employee, key),
+      );
+      if (row) {
+        return { state: 'FULLY_APPROVED', requestId: row.id ?? null };
+      }
+      const requestId = data.firstTierWfhDates?.get(key);
+      return requestId === undefined
+        ? null
+        : { state: 'FIRST_TIER_APPROVED', requestId };
+    }
+    case 'SITE_ASSIGNMENT': {
+      const time = date.getTime();
+      const row = data.siteAssignments.find(
+        (candidate) =>
+          time >= candidate.startDate.getTime() &&
+          time <= candidate.endDate.getTime(),
+      );
+      return row ? (row.coverage ?? FULLY_APPROVED_WITHOUT_REQUEST) : null;
+    }
+    case 'FIELD_MOVEMENT':
+      return (
+        data.coverageMeta?.FIELD_MOVEMENT?.get(key) ??
+        (data.fieldMovementByDate.get(key) === 'APPROVED'
+          ? FULLY_APPROVED_WITHOUT_REQUEST
+          : null)
+      );
+    default:
+      return null;
+  }
+}
+
 /**
  * Builds dayDeduction context from preloaded month data.
  */
@@ -297,6 +617,7 @@ export function buildDayDeductionContext(
       | 'earlyDepartureGraceMinutes'
       | 'earlyDepartureDeductMinutes'
       | 'unpaidLeaveCountsRestDays'
+      | 'missingPunchCountsHalfAbsent'
     >;
   },
 ): DayDeductionContext {
@@ -317,8 +638,13 @@ export function buildDayDeductionContext(
     isPublicHoliday,
     isWorkFromHome: (date) => {
       const key = dateToYyyyMmDd(date);
-      return data.wfhDays.some((row) => wfhAppliesToEmployee(row, employee, key));
+      return (
+        data.wfhDays.some((row) => wfhAppliesToEmployee(row, employee, key)) ||
+        (data.firstTierWfhDates?.has(key) ?? false)
+      );
     },
+    coverageMetaForDate: (date, source) =>
+      coverageMetaFor(employee, data, date, source),
     siteNameForDate: (date) =>
       resolveSiteNameForDate(date, data.siteAssignments),
     approvedLeavePortion: (date) =>
@@ -345,6 +671,7 @@ export function buildDayDeductionContext(
     earlyDepartureGraceMinutes: options?.policy?.earlyDepartureGraceMinutes,
     earlyDepartureDeductMinutes: options?.policy?.earlyDepartureDeductMinutes,
     unpaidLeaveCountsRestDays: options?.policy?.unpaidLeaveCountsRestDays,
+    missingPunchCountsHalfAbsent: options?.policy?.missingPunchCountsHalfAbsent,
     inactiveForDate: options?.inactiveForDate,
   };
 }

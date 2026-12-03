@@ -99,10 +99,14 @@ function setup(request?: { requestedBy?: string; createdBy?: string }) {
     prisma as never,
     {} as never,
     notifications as never,
-    { notify: jest.fn(async () => undefined) } as never,
+    {
+      notify: jest.fn(async () => undefined),
+      notifyCoverageChanged: jest.fn(async () => undefined),
+    } as never,
     {} as never,
     {} as never,
     {} as never,
+    undefined,
     audit as never,
   );
   jest.spyOn(service, 'getRequest').mockResolvedValue({});

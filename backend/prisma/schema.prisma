@@ -4567,6 +4567,14 @@ enum AttendanceScanReviewDecision {
   MARKED_LATE
 }
 
+/// Why an approval-linked request covers an attendance day.
+enum AttendanceCoverageState {
+  /// Request fully APPROVED (current).
+  FULLY_APPROVED
+  /// Request still open but its first approval tier has approved.
+  FIRST_TIER_APPROVED
+}
+
 enum AttendanceDayStatus {
   PRESENT
   ABSENT
@@ -4760,6 +4768,8 @@ model AttendanceRecord {
   earlyDepartureWouldDeductDays Decimal @default(0) @map("early_departure_would_deduct_days") @db.Decimal(5, 2)
   forgotToClockCount    Int      @default(0) @map("forgot_to_clock_count")
   approvedFieldMovementCount Int @default(0) @map("approved_field_movement_count")
+  /// Days covered only by a first-tier approval (request still open) - review grid.
+  firstTierPendingDays  Int      @default(0) @map("first_tier_pending_days")
   importedAt            DateTime @default(now()) @map("imported_at")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
@@ -4810,6 +4820,10 @@ model AttendanceDailyLog {
   dayStatus                AttendanceDayStatus @default(PRESENT) @map("day_status")
   dayDeduction             Decimal           @default(0) @map("day_deduction") @db.Decimal(3, 2)
   siteAssignmentName       String?           @map("site_assignment_name")
+  /// Set when leave / WFH / site / field movement covers the day.
+  coverageState            AttendanceCoverageState? @map("coverage_state")
+  /// Approval request (or WFH day source) that provides the coverage.
+  coverageRequestId        String?           @map("coverage_request_id")
   /// SCAN_ONLY schedule: earliest scan later than the schedule's latestScanTime.
   scanReviewFlag           AttendanceScanReviewFlag? @map("scan_review_flag")
   /// Earliest scan (HH:mm) that raised scanReviewFlag.
@@ -4864,6 +4878,34 @@ model AttendanceMonthlyApproval {
   @@index([companyId], map: "idx_attendance_monthly_approval_company")
   @@index([status], map: "idx_attendance_monthly_approval_status")
   @@map("attendance_monthly_approval")
+}
+
+enum AttendanceRecalcJobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+/// Background attendance recalculation started by a policy change (e.g. missingPunchCountsHalfAbsent).
+/// Months are processed one by one; approved / payroll-locked months are only marked stale.
+model AttendanceRecalcJob {
+  id              String                     @id @default(uuid())
+  companyId       String                     @map("company_id")
+  policyKey       String?                    @map("policy_key")
+  status          AttendanceRecalcJobStatus  @default(PENDING)
+  totalMonths     Int                        @map("total_months")
+  completedMonths Int                        @default(0) @map("completed_months")
+  lockedMonths    Int                        @default(0) @map("locked_months")
+  error           String?
+  createdBy       String                     @map("created_by")
+  createdAt       DateTime                   @default(now()) @map("created_at")
+  updatedAt       DateTime                   @updatedAt @map("updated_at")
+  finishedAt      DateTime?                  @map("finished_at")
+
+  @@index([companyId, status], map: "idx_attendance_recalc_job_company_status")
+  @@index([companyId, createdAt], map: "idx_attendance_recalc_job_company_created")
+  @@map("attendance_recalc_job")
 }
 
 model FieldMovementLog {

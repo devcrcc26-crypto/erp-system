@@ -30,6 +30,7 @@ import {
 import { CheckCircle2, LogIn, LogOut, TimerOff } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import AttendanceReviewRecordModal from '@/components/modules/hr/attendance/AttendanceReviewRecordModal';
+import FirstTierCoverageBadge from '@/components/modules/hr/attendance/FirstTierCoverageBadge';
 import {
   REVIEW_RECORD_TYPES,
   ReviewRecordTypeIcon,
@@ -1019,6 +1020,7 @@ export default function AttendanceDailyLogsDrawer({
                   })}
                 </span>
               ) : null}
+              <FirstTierCoverageBadge log={row} />
             </div>
           );
         },

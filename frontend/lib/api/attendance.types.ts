@@ -40,6 +40,10 @@ export type AttendanceDayFlag =
   | 'SCAN_AFTER_SEPARATION'
   | 'NONE';
 
+export type AttendanceCoverageState =
+  | 'FULLY_APPROVED'
+  | 'FIRST_TIER_APPROVED';
+
 export type AttendanceMonthStatus =
   | 'PENDING_REVIEW'
   | 'REVIEWED'
@@ -124,6 +128,12 @@ export interface AttendanceDailyLog {
     | 'INACTIVE';
   dayDeduction?: number;
   siteAssignmentName?: string | null;
+  coverageState?: AttendanceCoverageState | null;
+  coverageRequestId?: string | null;
+  coverageNote?: {
+    requestNumber?: string;
+    approverRole?: string;
+  };
   corrections?: AttendanceDailyLogCorrection[];
   fieldMovementEntries?: AttendanceFieldMovementEntryLink[];
 }
@@ -156,6 +166,7 @@ export interface AttendanceRecord {
   forgotToClockCount?: number;
   forgotToClockFlagThreshold?: number;
   approvedFieldMovementCount?: number;
+  firstTierPendingDays?: number;
   attendanceRate: number | null;
   importedAt: string;
   employee: {
@@ -420,6 +431,26 @@ export interface MyAttendanceResponse {
     totalPayableHours: number;
     averageAttendanceRate: number | null;
   };
+}
+
+export type AttendanceRecalcJobStatus =
+  | 'PENDING'
+  | 'RUNNING'
+  | 'COMPLETED'
+  | 'FAILED';
+
+/** Background attendance recalculation started by a policy change. */
+export interface AttendanceRecalcJob {
+  id: string;
+  policyKey: string | null;
+  status: AttendanceRecalcJobStatus;
+  totalMonths: number;
+  completedMonths: number;
+  lockedMonths: number;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
 }
 
 export interface AttendanceMonthlyApproval {

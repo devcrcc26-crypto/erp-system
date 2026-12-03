@@ -49,8 +49,12 @@ function makeService(opts: { roles: string[]; runs?: Run[] }) {
     },
   };
   const audit = { create: jest.fn(async () => undefined), buildFromRequestContext: (x: any) => x };
-  const service = new PolicySettingsService(prisma, audit as any);
-  return { service, prisma, settings, runs, audit };
+  const recalcJobs = {
+    preview: jest.fn(async () => ({ openMonths: 2, lockedMonths: 1, monthLabels: ['2026-10', '2026-11'] })),
+    enqueue: jest.fn<(...args: unknown[]) => Promise<{ jobId: string } | null>>(async () => ({ jobId: 'job-1' })),
+  };
+  const service = new PolicySettingsService(prisma, audit as any, recalcJobs as any);
+  return { service, prisma, settings, runs, audit, recalcJobs };
 }
 
 const ctx = { companyId: COMPANY, userId: 'hr-manager' };
@@ -95,12 +99,13 @@ describe('PolicySettingsService', () => {
 
     it('System Administrator can edit tax and pension', async () => {
       const { service } = makeService({ roles: ['System Administrator'] });
+      // Use a month after the current Addis calendar month so it stays in `scheduled`.
       const saved = await service.save(ctx, 'pensionEmployeePct', {
         value: 8,
-        effectiveFrom: '2026-11-01',
+        effectiveFrom: '2027-02-01',
         reason: 'Pension proclamation',
       });
-      expect(saved.scheduled).toEqual([{ effectiveFrom: '2026-11-01', value: 8 }]);
+      expect(saved.scheduled).toEqual([{ effectiveFrom: '2027-02-01', value: 8 }]);
     });
   });
 
@@ -188,6 +193,53 @@ describe('PolicySettingsService', () => {
       expect(audit.create).toHaveBeenCalledWith(
         expect.objectContaining({ module: 'policy_settings', beforeValue: { key: 'forgotToClockFlagThreshold', value: 4 } }),
       );
+    });
+  });
+
+  describe('missingPunchCountsHalfAbsent (background attendance recalculation)', () => {
+    const input = { value: false, effectiveFrom: '2026-10-01', reason: 'One punch is presence' };
+
+    it('preview adds open vs locked attendance months for this key only', async () => {
+      const { service, recalcJobs } = makeService({ roles: ['HR Manager'] });
+      const preview = await service.preview(ctx, 'missingPunchCountsHalfAbsent', '2026-10-01');
+      expect(preview.attendanceRecalc).toEqual({
+        openMonths: 2,
+        lockedMonths: 1,
+        monthLabels: ['2026-10', '2026-11'],
+      });
+      expect(recalcJobs.preview).toHaveBeenCalledWith(COMPANY, new Date(Date.UTC(2026, 9, 1)), Number.POSITIVE_INFINITY);
+      const other = await service.preview(ctx, 'lateGraceMinutes', '2026-10-01');
+      expect(other.attendanceRecalc).toBeUndefined();
+    });
+
+    it('save returns the jobId and starts the job from the effective month', async () => {
+      const { service, recalcJobs } = makeService({ roles: ['HR Manager'] });
+      const saved = await service.save(ctx, 'missingPunchCountsHalfAbsent', input);
+      expect(saved.jobId).toBe('job-1');
+      expect(saved.currentValue).toBe(false);
+      expect(recalcJobs.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          companyId: COMPANY,
+          userId: 'hr-manager',
+          policyKey: 'missingPunchCountsHalfAbsent',
+          fromMonthStart: new Date(Date.UTC(2026, 9, 1)),
+        }),
+      );
+    });
+
+    it('other keys never start a recalculation job', async () => {
+      const { service, recalcJobs } = makeService({ roles: ['HR Manager'] });
+      const saved = await service.save(ctx, 'lateGraceMinutes', { value: 20, effectiveFrom: '2026-11-01', reason: 'New rule' });
+      expect(saved.jobId).toBeUndefined();
+      expect(recalcJobs.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('a failure to start the job does not undo the saved policy', async () => {
+      const { service, recalcJobs, settings } = makeService({ roles: ['HR Manager'] });
+      recalcJobs.enqueue.mockRejectedValueOnce(new Error('db down'));
+      const saved = await service.save(ctx, 'missingPunchCountsHalfAbsent', input);
+      expect(saved.jobId).toBeUndefined();
+      expect(settings).toHaveLength(1);
     });
   });
 

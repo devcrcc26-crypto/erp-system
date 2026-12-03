@@ -262,6 +262,9 @@ describe('WorkFromHomeDayService - range request lifecycle', () => {
     )) as { id: string };
     await t.service.onApprovalDecision(first.id, 'REJECTED');
     expect(t.activeDays()).toEqual([]);
+    // Rejection recalculates so a first-tier approval stops covering the days.
+    expect(t.recalc).toHaveBeenCalledWith('c1', 8, 2026, 'e1');
+    t.recalc.mockClear();
 
     const second = (await t.service.submitRequest(
       { startDate: '2026-08-10', endDate: '2026-08-12', reason: 'Child care' },
@@ -270,7 +273,9 @@ describe('WorkFromHomeDayService - range request lifecycle', () => {
     )) as { id: string };
     const cancelled = await t.service.cancelRequest(second.id, {}, 'c1', 'e1');
     expect(cancelled).toEqual({ status: 'CANCELLED', removedDates: [] });
-    expect(t.recalc).not.toHaveBeenCalled();
+    expect(t.activeDays()).toEqual([]);
+    // Cancelling an open request recalculates so first-tier coverage is dropped.
+    expect(t.recalc).toHaveBeenCalledWith('c1', 8, 2026, 'e1');
   });
 
   it('cancelling an approved request (HR) removes its day rows and recalculates', async () => {

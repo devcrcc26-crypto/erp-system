@@ -27,6 +27,7 @@ import type {
   AttendanceListResponse,
   AttendanceMonthlyApproval,
   AttendancePreviewResult,
+  AttendanceRecalcJob,
   AttendanceRecord,
   AttendanceScanReviewStatusFilter,
   AttendanceScanReviewsResponse,
@@ -49,6 +50,26 @@ import type {
 import { toQueryString } from '@/lib/query/pm-query-utils';
 
 const ATTENDANCE_PATH = '/hr/attendance';
+
+/**
+ * Progress of one background attendance recalculation job.
+ */
+export async function getAttendanceRecalcJob(
+  id: string,
+): Promise<AttendanceRecalcJob> {
+  return apiGet<AttendanceRecalcJob>(`${ATTENDANCE_PATH}/recalc-jobs/${id}`);
+}
+
+/**
+ * Latest pending / running recalculation job for the company (job is null when idle).
+ */
+export async function getActiveAttendanceRecalcJob(): Promise<{
+  job: AttendanceRecalcJob | null;
+}> {
+  return apiGet<{ job: AttendanceRecalcJob | null }>(
+    `${ATTENDANCE_PATH}/recalc-jobs/active`,
+  );
+}
 
 /**
  * Paginated attendance records for the selected month/year.

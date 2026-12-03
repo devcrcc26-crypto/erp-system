@@ -990,6 +990,13 @@
         "affectedRunStale": "{{run}} ({{status}}) will be marked stale - recalculate it.",
         "affectedRunReview": "{{run}} ({{status}}) will be marked \"review required\". It is not recalculated.",
         "confirmAffected": "I understand. Save and mark these runs.",
+        "recalcPreviewTitle": "Attendance will be recalculated",
+        "recalcPreviewSummary": "{{open}} open month(s) will be rewritten in the background. {{locked}} approved or payroll-locked month(s) are not changed; they are marked stale.",
+        "recalcPreviewMonths": "Months: {{months}}",
+        "recalcPreviewNone": "No imported attendance months are affected.",
+        "recalcBannerRunning": "Recalculating attendance: {{completed}} of {{total}} months processed ({{locked}} locked).",
+        "recalcBannerCompleted": "Attendance recalculation finished: {{completed}} of {{total}} months processed ({{locked}} locked, marked stale).",
+        "recalcBannerFailed": "Attendance recalculation finished with errors: {{completed}} of {{total}} months processed. {{error}}",
         "historyTitle": "History: {{name}}",
         "historyEmpty": "No changes yet - the default applies.",
         "historyFrom": "From",
@@ -1078,6 +1085,11 @@
             "title": "Unpaid leave includes days off",
             "description": "When on, unpaid leave deducts every calendar day in its range, including days off and holidays.",
             "example": "On: unpaid leave Friday–Monday = 4 days deducted. Off (default): duty days only; days off and holidays stay paid."
+          },
+          "missingPunchCountsHalfAbsent": {
+            "title": "Missing punch counts as half-day absence",
+            "description": "When on (default), a working day with only a clock-in or only a clock-out is a half-day absence. When off, it counts as present; the missing-punch flag stays visible for HR review. Days with no scans are still absent.",
+            "example": "On: clock-in at 08:00, no clock-out = 0.5 day deducted. Off: the day is present, flagged \"Missing clock-out\"."
           },
           "monthDays": {
             "title": "Days in a payroll month",
@@ -1407,6 +1419,8 @@
           "approveBody": "This will lock the attendance for this month and notify all employees with flagged days to submit explanations.",
           "approveConfirm": "Approve",
           "approveSuccess": "Attendance month approved and locked.",
+          "firstTierPendingColumn": "Pending final approval (days)",
+          "firstTierPendingApproveWarning": "This month still has {{days}} day(s) covered only by first-tier (supervisor) approval. You can still approve the month, but HR final approval on those requests may still be outstanding.",
           "markReviewedSuccess": "Month marked as reviewed.",
           "unlockTitle": "Unlock attendance month",
           "unlockReason": "Unlock reason",
@@ -1754,7 +1768,9 @@
           "explained": "Explained: {{reason}}",
           "noExplanation": "No explanation submitted yet",
           "noFieldMovement": "No field movement log",
-          "correctedFrom": "Corrected from {{time}}"
+          "correctedFrom": "Corrected from {{time}}",
+          "firstTierBadge": "Approved by supervisor – pending HR approval",
+          "firstTierTooltip": "Request {{requestNumber}} · approved at {{role}}"
         },
         "awaitingEnrolment": {
           "title": "Awaiting enrolment",

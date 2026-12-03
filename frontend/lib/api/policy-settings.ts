@@ -69,6 +69,23 @@ export interface AffectedRun {
   effect: 'STALE' | 'REVIEW_REQUIRED';
 }
 
+/** Attendance months a policy change rewrites (open) vs. leaves locked. */
+export interface AttendanceRecalcPreview {
+  openMonths: number;
+  lockedMonths: number;
+  /** YYYY-MM labels of the open months, oldest first. */
+  monthLabels: string[];
+}
+
+export interface PolicyPreviewResult {
+  affectedRuns: AffectedRun[];
+  /** Present only for policies that rewrite stored attendance. */
+  attendanceRecalc?: AttendanceRecalcPreview;
+}
+
+/** Save response; jobId is set when a background attendance recalculation started. */
+export type SavePolicyResult = PolicyItem & { jobId?: string };
+
 export interface SavePolicyPayload {
   value: unknown;
   effectiveFrom: string;
@@ -83,12 +100,12 @@ export function listPolicySettings(): Promise<PolicySettingsList> {
 export function previewPolicyChange(
   key: string,
   effectiveFrom: string,
-): Promise<{ affectedRuns: AffectedRun[] }> {
-  return apiPost<{ affectedRuns: AffectedRun[] }>(`/policy-settings/${key}/preview`, {
+): Promise<PolicyPreviewResult> {
+  return apiPost<PolicyPreviewResult>(`/policy-settings/${key}/preview`, {
     effectiveFrom,
   });
 }
 
-export function savePolicy(key: string, payload: SavePolicyPayload): Promise<PolicyItem> {
-  return apiPost<PolicyItem>(`/policy-settings/${key}`, payload);
+export function savePolicy(key: string, payload: SavePolicyPayload): Promise<SavePolicyResult> {
+  return apiPost<SavePolicyResult>(`/policy-settings/${key}`, payload);
 }

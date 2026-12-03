@@ -7,6 +7,7 @@ import { OnBehalfModule } from '../on-behalf/on-behalf.module';
 import { SiteAssignmentModule } from '../site-assignment/site-assignment.module';
 import { WorkScheduleModule } from '../work-schedule/work-schedule.module';
 import { AttendanceMatchingService } from './application/services/attendance-matching.service';
+import { AttendanceRecalcJobService } from './application/services/attendance-recalc-job.service';
 import { AttendancePreviewCache } from './application/services/attendance-preview.cache';
 import { AttendanceReviewRecordingService } from './application/services/attendance-review-recording.service';
 import { AttendanceService } from './application/services/attendance.service';
@@ -31,7 +32,8 @@ import { AttendanceController } from './presentation/attendance.controller';
     AttendanceMatchingService,
     AttendancePreviewCache,
     AttendanceReviewRecordingService,
+    AttendanceRecalcJobService,
   ],
-  exports: [AttendanceService, AttendanceReviewRecordingService],
+  exports: [AttendanceService, AttendanceReviewRecordingService, AttendanceRecalcJobService],
 })
 export class AttendanceModule {}

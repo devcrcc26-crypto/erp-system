@@ -67,6 +67,10 @@ import {
 } from '../application/dtos/attendance-review-recording.dto';
 import { AttendanceReviewRecordingService } from '../application/services/attendance-review-recording.service';
 import {
+  AttendanceRecalcJobService,
+  type AttendanceRecalcJobView,
+} from '../application/services/attendance-recalc-job.service';
+import {
   AttendanceEmployeeSearchResult,
   AwaitingEnrolmentEmployee,
   AttendanceImportSummary,
@@ -135,7 +139,35 @@ export class AttendanceController {
   constructor(
     private readonly attendanceService: AttendanceService,
     private readonly reviewRecordingService: AttendanceReviewRecordingService,
+    private readonly recalcJobService: AttendanceRecalcJobService,
   ) {}
+
+  // Static route first so "active" is never parsed as a job id.
+  @Get('recalc-jobs/active')
+  @RequireAnyPermission(
+    { module: 'attendance', action: 'view' },
+    { module: 'hr', action: 'view' },
+  )
+  @ApiOperation({ summary: 'Latest running background attendance recalculation for the company' })
+  getActiveRecalcJob(
+    @CurrentCompany() companyId: string,
+  ): Promise<{ job: AttendanceRecalcJobView | null }> {
+    return this.recalcJobService.getActiveJob(companyId);
+  }
+
+  @Get('recalc-jobs/:id')
+  @RequireAnyPermission(
+    { module: 'attendance', action: 'view' },
+    { module: 'hr', action: 'view' },
+  )
+  @ApiOperation({ summary: 'Progress of a background attendance recalculation job' })
+  @ApiParam({ name: 'id', description: 'Recalculation job id' })
+  getRecalcJob(
+    @CurrentCompany() companyId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AttendanceRecalcJobView> {
+    return this.recalcJobService.getJob(companyId, id);
+  }
 
   @Post('import/preview')
   @RequireAnyPermission({ module: 'attendance', action: 'create' })

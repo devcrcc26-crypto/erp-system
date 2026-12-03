@@ -29,6 +29,26 @@ export type LeaveDayPortion = 'FULL' | 'MORNING' | 'AFTERNOON';
 
 export type FieldMovementCoverage = 'NONE' | 'APPROVED' | 'PENDING';
 
+/** Why an approval-linked request covers a day (mirrors AttendanceCoverageState). */
+export type AttendanceCoverageStateValue =
+  | 'FULLY_APPROVED'
+  | 'FIRST_TIER_APPROVED';
+
+/** Which kind of request provided the coverage that decided a day's status. */
+export type CoverageSource =
+  | 'LEAVE'
+  | 'UNPAID_LEAVE'
+  | 'WORK_FROM_HOME'
+  | 'SITE_ASSIGNMENT'
+  | 'FIELD_MOVEMENT';
+
+/** Coverage state plus the request (or source row) that provides it. */
+export interface CoverageMeta {
+  state: AttendanceCoverageStateValue;
+  /** Approval request id, or the applied source row id when none exists. */
+  requestId: string | null;
+}
+
 export interface DayDeductionDayInput {
   date: Date;
   clockIn: string | null;
@@ -98,6 +118,11 @@ export interface DayDeductionContext {
   /** Policy unpaidLeaveCountsRestDays for the month. */
   unpaidLeaveCountsRestDays?: boolean;
   /**
+   * Policy missingPunchCountsHalfAbsent for the month (default true). When false,
+   * a day with exactly one punch is PRESENT (0) unless field movement applies.
+   */
+  missingPunchCountsHalfAbsent?: boolean;
+  /**
    * Inactive period (suspension / long leave) covering the date, with whether
    * it is paid per the inactivePaid policy. Overrides every other rule.
    */
@@ -107,6 +132,16 @@ export interface DayDeductionContext {
    * is full presence; late, early departure and missing punch are skipped.
    */
   scanOnlyRule?: (date: Date) => ScanOnlyRule | null;
+  /**
+   * Coverage provenance for the date: FULLY_APPROVED, or FIRST_TIER_APPROVED
+   * when the covering request is still open but its first tier has approved.
+   * `source` selects which coverage kind (leave / WFH / site / field movement)
+   * when several overlap; omitted = the strongest available for the date.
+   */
+  coverageMetaForDate?: (
+    date: Date,
+    source?: CoverageSource,
+  ) => CoverageMeta | null;
 }
 
 /**
@@ -164,6 +199,32 @@ export interface DayDeductionResult {
    * ON_LEAVE_BUT_SCANNED. No automatic change to the leave request.
    */
   onLeaveButScanned?: boolean;
+  /**
+   * Set when leave / WFH / site / field movement coverage decided the status.
+   * Status and deduction are identical for both states; only the review grid
+   * distinguishes them.
+   */
+  coverageState?: AttendanceCoverageStateValue | null;
+  /** Request (or applied source row) behind {@link coverageState}. */
+  coverageRequestId?: string | null;
+}
+
+/** Adds coverage provenance to a coverage-based result. */
+function withCoverage(
+  result: DayDeductionResult,
+  date: Date,
+  context: DayDeductionContext,
+  source: CoverageSource,
+): DayDeductionResult {
+  const meta = context.coverageMetaForDate?.(date, source) ?? null;
+  if (!meta) {
+    return result;
+  }
+  return {
+    ...result,
+    coverageState: meta.state,
+    coverageRequestId: meta.requestId,
+  };
 }
 
 function roundDays(value: number): number {
@@ -256,9 +317,19 @@ export function dayDeduction(
   const unpaidPortion = resolveUnpaidLeavePortion(date, context);
   if (unpaidPortion && unpaidLeaveAppliesOnDate(date, kind, context)) {
     if (unpaidPortion === 'FULL') {
-      return { deduction: 1, status: 'UNPAID_LEAVE' };
+      return withCoverage(
+        { deduction: 1, status: 'UNPAID_LEAVE' },
+        date,
+        context,
+        'UNPAID_LEAVE',
+      );
     }
-    return halfUnpaidLeaveDeduction(hasAnyScan);
+    return withCoverage(
+      halfUnpaidLeaveDeduction(hasAnyScan),
+      date,
+      context,
+      'UNPAID_LEAVE',
+    );
   }
 
   if (kind === 'HOLIDAY') {
@@ -275,25 +346,46 @@ export function dayDeduction(
 
   const paidPortion = resolveApprovedLeavePortion(date, context);
   if (paidPortion === 'FULL') {
-    return {
-      deduction: 0,
-      status: 'LEAVE',
-      onLeaveButScanned: hasAnyScan,
-    };
+    return withCoverage(
+      {
+        deduction: 0,
+        status: 'LEAVE',
+        onLeaveButScanned: hasAnyScan,
+      },
+      date,
+      context,
+      'LEAVE',
+    );
   }
   if (paidPortion === 'MORNING' || paidPortion === 'AFTERNOON') {
-    return halfPaidLeaveDeduction(hasAnyScan);
+    return withCoverage(
+      halfPaidLeaveDeduction(hasAnyScan),
+      date,
+      context,
+      'LEAVE',
+    );
   }
 
-  // Approved site / WFH: full coverage regardless of scans (no missing-punch /
-  // late / early flags). Scans are retained on the daily log for display.
+  // Approved (or first-tier approved) site / WFH: full coverage regardless of
+  // scans (no missing-punch / late / early flags). Scans are retained on the
+  // daily log for display.
   if (context.isWorkFromHome(date)) {
-    return { deduction: 0, status: 'WORK_FROM_HOME' };
+    return withCoverage(
+      { deduction: 0, status: 'WORK_FROM_HOME' },
+      date,
+      context,
+      'WORK_FROM_HOME',
+    );
   }
 
   const siteName = context.siteNameForDate(date);
   if (siteName) {
-    return { deduction: 0, status: 'ON_SITE', siteName };
+    return withCoverage(
+      { deduction: 0, status: 'ON_SITE', siteName },
+      date,
+      context,
+      'SITE_ASSIGNMENT',
+    );
   }
 
   if (context.isAttendanceExempt?.()) {
@@ -322,13 +414,18 @@ export function dayDeduction(
   // Never stack with early-departure on the same day.
   if (missingClockIn || missingClockOut) {
     if (fm === 'APPROVED') {
-      return {
-        deduction: 0,
-        status: 'PRESENT',
-        siteName: siteName ?? null,
-        earlyDepartureBand: 'COVERED_APPROVED',
-        earlyDepartureWouldDeduct: 0,
-      };
+      return withCoverage(
+        {
+          deduction: 0,
+          status: 'PRESENT',
+          siteName: siteName ?? null,
+          earlyDepartureBand: 'COVERED_APPROVED',
+          earlyDepartureWouldDeduct: 0,
+        },
+        date,
+        context,
+        'FIELD_MOVEMENT',
+      );
     }
     if (fm === 'PENDING') {
       return {
@@ -336,6 +433,20 @@ export function dayDeduction(
         status: 'FIELD_MOVEMENT_PENDING',
         earlyDepartureBand: 'PENDING_APPROVAL',
         earlyDepartureWouldDeduct: 0.5,
+      };
+    }
+    // Policy off: exactly one punch is presence; the missing-punch flag is kept
+    // by the caller. Early departure is never evaluated without both punches.
+    const countsHalfAbsent =
+      context.missingPunchCountsHalfAbsent ??
+      POLICY_DEFAULTS.missingPunchCountsHalfAbsent;
+    if (!countsHalfAbsent && missingClockIn !== missingClockOut) {
+      return {
+        deduction: 0,
+        status: 'PRESENT',
+        siteName: siteName ?? null,
+        earlyDepartureBand: 'NONE',
+        earlyDepartureWouldDeduct: 0,
       };
     }
     return {
@@ -378,13 +489,16 @@ export function dayDeduction(
     };
   }
 
-  return {
+  const present: DayDeductionResult = {
     deduction: 0,
     status: 'PRESENT',
     siteName: siteName ?? null,
     earlyDepartureBand: early.band,
     earlyDepartureWouldDeduct: early.wouldDeduct,
   };
+  return early.band === 'COVERED_APPROVED'
+    ? withCoverage(present, date, context, 'FIELD_MOVEMENT')
+    : present;
 }
 
 /**

@@ -990,6 +990,13 @@
         "affectedRunStale": "{{run}}（{{status}}）将被标记为需更新--请重新计算。",
         "affectedRunReview": "{{run}}（{{status}}）将被标记为“需复核”，不会自动重新计算。",
         "confirmAffected": "我已了解。保存并标记这些薪资。",
+        "recalcPreviewTitle": "将重新计算考勤",
+        "recalcPreviewSummary": "将在后台重写 {{open}} 个未锁定月份。{{locked}} 个已审批或薪资已锁定的月份不会被修改，只会被标记为需更新。",
+        "recalcPreviewMonths": "月份：{{months}}",
+        "recalcPreviewNone": "没有受影响的已导入考勤月份。",
+        "recalcBannerRunning": "正在重新计算考勤：已处理 {{completed}} / {{total}} 个月份（{{locked}} 个已锁定）。",
+        "recalcBannerCompleted": "考勤重新计算已完成：已处理 {{completed}} / {{total}} 个月份（{{locked}} 个已锁定并标记为需更新）。",
+        "recalcBannerFailed": "考勤重新计算已完成，但有错误：已处理 {{completed}} / {{total}} 个月份。{{error}}",
         "historyTitle": "历史：{{name}}",
         "historyEmpty": "尚无修改--使用默认值。",
         "historyFrom": "生效月份",
@@ -1078,6 +1085,11 @@
             "title": "无薪假包含休息日",
             "description": "开启时，无薪假按日历日扣减，包括休息日和节假日。",
             "example": "开：周五至周一无薪假 = 扣 4 天。关（默认）：只扣工作日，休息日和节假日照常计薪。"
+          },
+          "missingPunchCountsHalfAbsent": {
+            "title": "漏打卡按半天缺勤计",
+            "description": "开启（默认）时，工作日只有上班打卡或只有下班打卡按半天缺勤。关闭时按出勤计，漏打卡标记仍会保留供人事复核。完全没有打卡的日子仍按缺勤计。",
+            "example": "开：08:00 上班打卡、无下班打卡 = 扣 0.5 天。关：当天按出勤计，并标记“缺下班打卡”。"
           },
           "monthDays": {
             "title": "薪资月天数",
@@ -1407,6 +1419,8 @@
           "approveBody": "批准后将锁定本月考勤，并通知有异常标记的员工提交说明。",
           "approveConfirm": "批准",
           "approveSuccess": "考勤月份已批准并锁定。",
+          "firstTierPendingColumn": "待终审（天）",
+          "firstTierPendingApproveWarning": "本月仍有 {{days}} 天仅经一级（主管）批准覆盖。您仍可批准本月考勤，但相关申请的 HR 终审可能尚未完成。",
           "markReviewedSuccess": "已标记为已审核。",
           "unlockTitle": "解锁考勤月份",
           "unlockReason": "解锁原因",
@@ -1754,7 +1768,9 @@
           "explained": "已说明：{{reason}}",
           "noExplanation": "尚未提交说明",
           "noFieldMovement": "无外出登记",
-          "correctedFrom": "原时间 {{time}}"
+          "correctedFrom": "原时间 {{time}}",
+          "firstTierBadge": "主管已批准 – 待 HR 终审",
+          "firstTierTooltip": "申请 {{requestNumber}} · 一级审批 {{role}}"
         },
         "awaitingEnrolment": {
           "title": "待录入考勤机",
