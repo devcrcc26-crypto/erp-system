@@ -336,22 +336,24 @@
 
 /* ── List page: period selectors on the hero, tabs, attention bar ── */
 
-/* Month / year sit in the hero actions as glass controls.
- * Ant Design 6 paints Select/InputNumber from --ant-color-text tokens, so
- * override those on the navy banner or the value stays dark-on-dark. */
+/*
+ * Month / year on the navy hero: solid white controls with dark text
+ * (same idea as the primary hero button). Glass + white text fought Ant
+ * Design tokens and ended up white-on-white after selection.
+ */
 .erp-attendance-v2 .erp-employees-hero .erp-att-period,
 .erp-attendance-v2 .erp-att-period {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
-  --ant-color-text: #ffffff;
-  --ant-color-text-secondary: rgba(255, 255, 255, 0.78);
-  --ant-color-text-tertiary: rgba(255, 255, 255, 0.65);
-  --ant-color-text-placeholder: rgba(255, 255, 255, 0.55);
-  --ant-color-icon: rgba(255, 255, 255, 0.85);
-  --ant-color-text-heading: #ffffff;
-  color: #ffffff;
+  --ant-color-text: var(--erp-n-900, #0f172a);
+  --ant-color-text-secondary: var(--erp-n-700, #334155);
+  --ant-color-text-tertiary: var(--erp-n-600, #475569);
+  --ant-color-text-placeholder: var(--erp-n-500, #64748b);
+  --ant-color-icon: var(--erp-n-600, #475569);
+  --ant-color-text-heading: var(--erp-n-900, #0f172a);
+  color: var(--erp-n-900, #0f172a);
 }
 
 .erp-attendance-v2 .erp-att-period-month {
@@ -362,30 +364,23 @@
   width: 96px;
 }
 
-.erp-attendance-v2 .erp-employees-hero .erp-att-period .ant-select,
-.erp-attendance-v2 .erp-employees-hero .erp-att-period .ant-input-number,
-.erp-attendance-v2 .erp-att-period .ant-select,
-.erp-attendance-v2 .erp-att-period .ant-input-number {
-  color: #ffffff !important;
-}
-
 .erp-attendance-v2 .erp-employees-hero .erp-att-period .ant-select .ant-select-selector,
 .erp-attendance-v2 .erp-employees-hero .erp-att-period .ant-input-number,
 .erp-attendance-v2 .erp-att-period .ant-select .ant-select-selector,
 .erp-attendance-v2 .erp-att-period .ant-input-number {
-  border-color: rgba(255, 255, 255, 0.28) !important;
+  border-color: #ffffff !important;
   border-radius: 10px !important;
-  background: rgba(255, 255, 255, 0.14) !important;
-  box-shadow: none !important;
-  color: #ffffff !important;
+  background: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(10, 36, 32, 0.18) !important;
+  color: var(--erp-n-900, #0f172a) !important;
 }
 
 .erp-attendance-v2 .erp-employees-hero .erp-att-period .ant-select:hover .ant-select-selector,
 .erp-attendance-v2 .erp-employees-hero .erp-att-period .ant-input-number:hover,
 .erp-attendance-v2 .erp-att-period .ant-select:hover .ant-select-selector,
 .erp-attendance-v2 .erp-att-period .ant-input-number:hover {
-  border-color: rgba(255, 255, 255, 0.45) !important;
-  background: rgba(255, 255, 255, 0.2) !important;
+  border-color: #ffffff !important;
+  background: #ffffff !important;
 }
 
 .erp-attendance-v2 .erp-employees-hero .erp-att-period .ant-select-selection-wrap,
@@ -404,9 +399,14 @@
 .erp-attendance-v2 .erp-att-period .ant-select-arrow .anticon,
 .erp-attendance-v2 .erp-att-period .ant-input-number-input,
 .erp-attendance-v2 .erp-att-period .ant-input-number-handler {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
+  color: var(--erp-n-900, #0f172a) !important;
+  -webkit-text-fill-color: var(--erp-n-900, #0f172a) !important;
   opacity: 1 !important;
+}
+
+.erp-attendance-v2 .erp-att-period .ant-select-selection-placeholder {
+  color: var(--erp-n-500, #64748b) !important;
+  -webkit-text-fill-color: var(--erp-n-500, #64748b) !important;
 }
 
 .erp-attendance-v2 .erp-att-period .ant-input-number-handler-wrap {
@@ -415,7 +415,8 @@
 }
 
 .erp-attendance-v2 .erp-att-period .ant-input-number-handler {
-  border-inline-start-color: rgba(255, 255, 255, 0.2) !important;
+  border-inline-start-color: var(--erp-n-150, #e2e8f0) !important;
+  color: var(--erp-n-600, #475569) !important;
 }
 
 .erp-attendance-v2 .erp-att-period .ant-select-focused .ant-select-selector,
@@ -1598,22 +1599,48 @@
   scrollbar-color: rgba(15, 23, 42, 0.18) transparent;
 }
 
-.erp-att-dd-list-scroll::-webkit-scrollbar {
+.erp-att-select-dropdown .rc-virtual-list-holder,
+.erp-att-select-dropdown .ant-select-tree-list-holder,
+.erp-row-actions-menu .ant-dropdown-menu {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.18) transparent;
+}
+
+.erp-att-dd-list-scroll::-webkit-scrollbar,
+.erp-att-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar,
+.erp-row-actions-menu .ant-dropdown-menu::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-.erp-att-dd-list-scroll::-webkit-scrollbar-track {
+.erp-att-dd-list-scroll::-webkit-scrollbar-track,
+.erp-att-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar-track,
+.erp-row-actions-menu .ant-dropdown-menu::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.erp-att-dd-list-scroll::-webkit-scrollbar-thumb {
+.erp-att-dd-list-scroll::-webkit-scrollbar-thumb,
+.erp-att-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar-thumb,
+.erp-row-actions-menu .ant-dropdown-menu::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.18);
 }
 
-.erp-att-dd-list-scroll::-webkit-scrollbar-thumb:hover {
+.erp-att-dd-list-scroll::-webkit-scrollbar-thumb:hover,
+.erp-att-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar-thumb:hover,
+.erp-row-actions-menu .ant-dropdown-menu::-webkit-scrollbar-thumb:hover {
   background: rgba(15, 23, 42, 0.28);
+}
+
+/* Select popup (portaled) — thin thumb like `.sb-scroll`. */
+.erp-att-select-dropdown.ant-select-dropdown,
+.erp-att-select-dropdown {
+  padding: 6px !important;
+  border-radius: 12px !important;
+}
+
+.erp-att-select-dropdown .rc-virtual-list-holder {
+  overflow-y: auto !important;
 }
 
 .erp-att-dd-list {

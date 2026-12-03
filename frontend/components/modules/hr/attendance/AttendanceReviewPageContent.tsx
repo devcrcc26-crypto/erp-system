@@ -933,6 +933,7 @@ export default function AttendanceReviewPageContent({
             showSearch
             optionFilterProp="label"
             className="erp-users-filter-select"
+            classNames={{ popup: { root: 'erp-att-select-dropdown' } }}
             placeholder={t(
               'pages.hr.attendance.review.record.filters.department',
             )}

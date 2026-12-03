@@ -509,6 +509,7 @@ export default function AttendanceListPageContent(): React.ReactNode {
                 options={monthOptions}
                 onChange={handleMonthChange}
                 className="erp-att-period-month"
+                classNames={{ popup: { root: 'erp-att-select-dropdown' } }}
                 placeholder={t('pages.hr.attendance.filters.month')}
                 aria-label={t('pages.hr.attendance.filters.month')}
               />
