@@ -112,7 +112,9 @@ export default function EmployeeContractDetailPageContent({
   const contract = detailQuery.data;
   const canEdit =
     canViewHr &&
-    (contract?.status === 'ACTIVE' || contract?.status === 'DRAFT');
+    (contract?.status === 'ACTIVE' ||
+      contract?.status === 'DRAFT' ||
+      contract?.status === 'SUPERSEDED');
   const canTerminate = canViewHr && contract?.status === 'ACTIVE';
   const canEditTermination =
     canViewHr && contract?.status === 'TERMINATED' && Boolean(contract.terminatedAt);

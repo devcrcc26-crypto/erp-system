@@ -515,13 +515,19 @@ export default function EmployeeContractListPageContent(): React.ReactNode {
     row: EmployeeContractListItem,
   ): MenuProps['items'] {
     const items: MenuProps['items'] = [];
-    if (row.status === 'ACTIVE' || row.status === 'DRAFT') {
+    if (
+      row.status === 'ACTIVE' ||
+      row.status === 'DRAFT' ||
+      row.status === 'SUPERSEDED'
+    ) {
       items.push({
         key: 'update',
         icon: <EditOutlined />,
         label: t('common.update'),
         onClick: () => router.push(`/hr/employee-contract/${row.id}/edit`),
       });
+    }
+    if (row.status === 'ACTIVE' || row.status === 'DRAFT') {
       items.push({
         key: 'delete',
         icon: <DeleteOutlined />,

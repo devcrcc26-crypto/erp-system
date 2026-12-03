@@ -64,7 +64,11 @@ export default function EmployeeContractFormContent({
     );
   }
 
-  if (isEdit && detailQuery.data && !['ACTIVE', 'DRAFT'].includes(detailQuery.data.status)) {
+  if (
+    isEdit &&
+    detailQuery.data &&
+    !['ACTIVE', 'DRAFT', 'SUPERSEDED'].includes(detailQuery.data.status)
+  ) {
     return (
       <Alert
         type="error"

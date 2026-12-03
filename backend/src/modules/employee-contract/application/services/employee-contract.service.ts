@@ -141,10 +141,10 @@ function dayBefore(date: Date): Date {
 
 const EXPIRING_SOON_DAYS = 90;
 
-const TERMINAL_STATUSES: EmployeeContractStatus[] = [
+/** Statuses that cannot be edited (SUPERSEDED remains editable for HR corrections). */
+const NON_EDITABLE_STATUSES: EmployeeContractStatus[] = [
     EmployeeContractStatus.TERMINATED,
     EmployeeContractStatus.EXPIRED,
-    EmployeeContractStatus.SUPERSEDED,
 ];
 
 const ZERO_OT = {
@@ -605,7 +605,7 @@ export class EmployeeContractService {
             throw new NotFoundException('Employee contract not found');
         }
 
-        if (TERMINAL_STATUSES.includes(contract.status)){
+        if (NON_EDITABLE_STATUSES.includes(contract.status)) {
             throw new BadRequestException(
                 `Cannot update a ${contract.status.toLowerCase()} contract`,
             );
