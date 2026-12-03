@@ -1612,7 +1612,7 @@ export default function AttendanceDailyLogsDrawer({
       {detailItem ? (
         <CoverageDetailModal
           item={detailItem}
-          canManage={canAdd && detailItem.editable !== false}
+          canManage={canAdd && detailItem.editable === true}
           onClose={() => setDetailItem(null)}
           onEdit={() => {
             setEditItem(detailItem);

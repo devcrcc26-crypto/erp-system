@@ -14,11 +14,17 @@ interface EnvelopeResponse<T> {
   meta?: PaginationMeta;
 }
 
+/**
+ * A handler result is already an API envelope only when it has both
+ * `success: true` and `data`. Domain payloads such as attendance-review
+ * record results also carry a `success` flag and must still be wrapped.
+ */
 function isEnvelope(value: unknown): value is EnvelopeResponse<unknown> {
   return (
     typeof value === 'object' &&
     value !== null &&
     'success' in value &&
+    'data' in value &&
     (value as EnvelopeResponse<unknown>).success === true
   );
 }
