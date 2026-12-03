@@ -81,6 +81,19 @@
   line-height: 1.4;
 }
 
+/* On the navy list/review hero, override muted gray with light subtitle text. */
+.erp-attendance-v2 .erp-employees-hero .erp-att-stat-hint,
+.erp-attendance-v2 .erp-att-review-hero .erp-att-stat-hint,
+.erp-attendance-v2 .erp-brand-hero .erp-att-stat-hint {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.erp-attendance-v2 .erp-employees-hero .erp-users-stat-label,
+.erp-attendance-v2 .erp-att-review-hero .erp-users-stat-label,
+.erp-attendance-v2 .erp-brand-hero .erp-users-stat-label {
+  color: rgba(255, 255, 255, 0.85);
+}
+
 .erp-attendance-v2 .erp-users-toolbar {
   padding: 18px 20px 14px;
   border-bottom: 0;
@@ -321,6 +334,178 @@
   }
 }
 
+/* ── List page: period selectors on the hero, tabs, attention bar ── */
+
+/* Month / year sit in the hero actions as glass controls. */
+.erp-attendance-v2 .erp-att-period {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.erp-attendance-v2 .erp-att-period-month {
+  width: 140px;
+}
+
+.erp-attendance-v2 .erp-att-period-year {
+  width: 96px;
+}
+
+.erp-attendance-v2 .erp-att-period .ant-select .ant-select-selector,
+.erp-attendance-v2 .erp-att-period .ant-input-number {
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  border-radius: 10px !important;
+  background: rgba(255, 255, 255, 0.11) !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+}
+
+.erp-attendance-v2 .erp-att-period .ant-select:hover .ant-select-selector,
+.erp-attendance-v2 .erp-att-period .ant-input-number:hover {
+  border-color: rgba(255, 255, 255, 0.4) !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+}
+
+.erp-attendance-v2 .erp-att-period .ant-select-content,
+.erp-attendance-v2 .erp-att-period .ant-select-selection-item,
+.erp-attendance-v2 .erp-att-period .ant-input-number-input,
+.erp-attendance-v2 .erp-att-period .ant-select-arrow {
+  color: #ffffff !important;
+}
+
+.erp-attendance-v2 .erp-att-period .ant-input-number-handler-wrap {
+  background: transparent;
+}
+
+.erp-attendance-v2 .erp-att-period .ant-input-number-handler {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.erp-attendance-v2 .erp-att-period .ant-select-focused .ant-select-selector,
+.erp-attendance-v2 .erp-att-period .ant-input-number-focused {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.erp-attendance-v2 .erp-att-tabs > .ant-tabs-nav {
+  margin-bottom: 16px;
+}
+
+.erp-attendance-v2 .erp-att-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.erp-attendance-v2 .erp-att-tab-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--att-tint);
+  color: var(--att-primary-strong);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-attendance-v2 .erp-att-tab-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* The awaiting-enrolment card brings its own top margin; the stack gap replaces it. */
+.erp-attendance-v2 .erp-att-tab-stack > section {
+  margin-top: 0 !important;
+}
+
+.erp-attendance-v2 .erp-att-panel {
+  padding: 16px 20px;
+}
+
+.erp-attendance-v2 .erp-att-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.erp-attendance-v2 .erp-att-panel-title {
+  margin: 0 0 4px;
+  color: var(--att-strong);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.erp-attendance-v2 .erp-att-panel-desc {
+  margin: 0;
+  color: var(--att-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.erp-attendance-v2 .erp-att-panel-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px 20px;
+  margin: 0;
+}
+
+.erp-attendance-v2 .erp-att-panel-meta dt {
+  color: var(--att-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.erp-attendance-v2 .erp-att-panel-meta dd {
+  margin: 2px 0 0;
+  color: var(--att-strong);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.erp-attendance-v2 .erp-att-panel .ant-btn {
+  border-radius: 10px;
+}
+
+/* Neutral notice: colour stays on the small icon chip. */
+.erp-attendance-v2 .erp-att-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+
+.erp-attendance-v2 .erp-att-note-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #e6f1fb;
+  color: #185fa5;
+  font-size: 15px;
+}
+
+@media (max-width: 640px) {
+  .erp-attendance-v2 .erp-att-period {
+    flex: 1 1 100%;
+  }
+
+  .erp-attendance-v2 .erp-att-period-month {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}
+
 /* ── Review page (5 stats) ── */
 
 /* Columns follow the space the bar actually has (sidebar pinned or not), not the viewport:
@@ -394,16 +579,287 @@
   border-radius: 12px;
 }
 
+/* Stat tiles sit on the brand hero: glass surface, text colours come from .erp-brand-hero. */
+.erp-attendance-v2 .erp-att-review-hero .erp-att-review-hero-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
+.erp-attendance-v2 .erp-att-review-hero .erp-users-stat {
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+
+.erp-attendance-v2 .erp-att-review-hero .erp-users-stat-value {
+  color: #ffffff;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Needs attention bar (same pattern as the payroll run warnings bar) ── */
+.erp-attendance-v2 .erp-att-warnbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--erp-n-200);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: var(--att-shadow);
+}
+
+.erp-attendance-v2 .erp-att-warnbar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: #fffaeb;
+  color: #b54708;
+}
+
+.erp-attendance-v2 .erp-att-warnbar-label {
+  color: var(--att-strong);
+  font-weight: 600;
+}
+
+.erp-attendance-v2 .erp-att-warnbar-items {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.erp-attendance-v2 .erp-att-warnbar-items li + li::before {
+  content: '·';
+  margin: 0 8px;
+  color: var(--att-muted);
+}
+
+.erp-attendance-v2 .erp-att-warnbar-text {
+  color: var(--att-body);
+}
+
+.erp-attendance-v2 .erp-att-warnbar-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--att-primary-strong);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.erp-attendance-v2 .erp-att-warnbar-link:hover {
+  color: var(--att-primary);
+}
+
+.erp-attendance-v2 .erp-att-warnbar-link:focus-visible {
+  outline: 2px solid var(--att-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.erp-attendance-v2 .erp-att-warnbar-close.ant-btn {
+  color: var(--att-muted);
+}
+
+/* ── Review table: flags + coverage cells ── */
+.erp-attendance-v2 .erp-att-flag-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.erp-attendance-v2 .erp-att-coverage-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--att-body);
+  font-size: 12px;
+}
+
+/* overflow: clip keeps the rounded corners without breaking the sticky selection bar. */
+.erp-attendance-v2 .erp-pro-card.erp-att-review-card {
+  overflow: clip;
+  scroll-margin-top: 72px;
+}
+
+/* ── Bulk selection bar: sticks to the bottom of the viewport while the table is on screen ── */
+.erp-attendance-v2 .erp-att-selection-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--att-divider);
+  background: #ffffff;
+  box-shadow: 0 -4px 12px rgba(16, 24, 40, 0.08);
+}
+
+.erp-attendance-v2 .erp-att-selection-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.erp-attendance-v2 .erp-att-selection-bar .ant-btn {
+  border-radius: 10px;
+}
 /* ── Daily logs drawer: Tailwind in AttendanceDailyLogsDrawer.tsx; correction modal below ── */
 
 .erp-att-correct-modal .ant-modal-content {
+  overflow: hidden;
   border-radius: 16px;
+  box-shadow:
+    0 0 0 1px rgba(16, 24, 40, 0.05),
+    0 16px 40px -8px rgba(16, 24, 40, 0.18);
+}
+
+.erp-att-correct-modal .ant-modal-header {
+  margin: 0;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--erp-n-150, #e2e8f0);
+}
+
+.erp-att-correct-modal .ant-modal-title {
+  color: var(--erp-n-900, #0f172a);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.erp-att-correct-modal .ant-modal-body {
+  padding: 16px 20px 8px;
+}
+
+.erp-att-correct-modal .ant-modal-footer {
+  margin: 0;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--erp-n-150, #e2e8f0);
 }
 
 .erp-att-correct-modal .ant-picker,
 .erp-att-correct-modal .ant-input,
 .erp-att-correct-modal textarea.ant-input {
   border-radius: 10px !important;
+}
+
+.erp-att-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.erp-att-modal-type {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--erp-n-100, #f1f5f9);
+  font-size: 16px;
+}
+
+.erp-att-modal-type--LEAVE {
+  background: #f3e8ff;
+}
+
+.erp-att-modal-type--FIELD_MOVEMENT {
+  background: #ffedd5;
+}
+
+.erp-att-modal-type--WORK_FROM_HOME {
+  background: #cffafe;
+}
+
+.erp-att-modal-type--SITE_ASSIGNMENT {
+  background: #dbe4ff;
+}
+
+.erp-att-modal-title-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.erp-att-modal-title-main {
+  overflow: hidden;
+  color: var(--erp-n-900, #0f172a);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-att-modal-title-sub {
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.erp-att-modal-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--erp-n-50, #f8fafc);
+  color: var(--erp-n-900, #0f172a);
+  font-size: 13px;
+}
+
+.erp-att-modal-banner-label {
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.erp-att-modal-banner strong {
+  font-weight: 650;
+}
+
+.erp-att-modal-banner-meta {
+  margin-inline-start: auto;
+  color: var(--erp-n-600, #475569);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-att-modal-danger-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fef2f2;
 }
 
 /* ── Attendance import drawer ── */
@@ -451,7 +907,7 @@
   background: transparent;
 }
 
-/* ���� Record on behalf (attendance review) ����
+/* ���� Record on behalf (attendance review) ����
  * Chrome stays neutral; colour only on type icons. Classes are global because
  * the modal and dropdown menus render in portals outside .erp-attendance-v2.
  */
@@ -575,7 +1031,13 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+}
+
+.erp-att-record-modal .erp-att-record-meta {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--erp-n-50, #f8fafc);
 }
 
 .erp-att-record-modal .erp-att-record-meta-label {
@@ -677,23 +1139,868 @@
 .erp-att-record-modal .erp-att-record-detail {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
   margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--erp-n-150, #e2e8f0);
+  border-radius: 12px;
+  background: #ffffff;
 }
 
 .erp-att-record-modal .erp-att-record-detail-row {
   display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
+  grid-template-columns: 132px minmax(0, 1fr);
   gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--erp-n-100, #f1f5f9);
   font-size: 13px;
+}
+
+.erp-att-record-modal .erp-att-record-detail-row:last-child {
+  border-bottom: 0;
+}
+
+.erp-att-record-modal .erp-att-record-detail-row:nth-child(even) {
+  background: var(--erp-n-25, #fbfcfe);
 }
 
 .erp-att-record-modal .erp-att-record-detail-row dt {
   color: var(--erp-n-600, #475569);
+  font-weight: 500;
 }
 
 .erp-att-record-modal .erp-att-record-detail-row dd {
   margin: 0;
   color: var(--erp-n-900, #0f172a);
   word-break: break-word;
+}
+
+.erp-att-day-more.ant-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--erp-n-600, #475569);
+}
+
+.erp-att-day-more.ant-btn:hover:not(:disabled) {
+  background: var(--erp-n-100, #f1f5f9) !important;
+  color: var(--erp-n-900, #0f172a) !important;
+}
+
+.erp-att-rec-icon-btn {
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+
+.erp-att-rec-icon-btn:hover {
+  transform: translateY(-1px);
+}
+
+/* ── Shared drawer / modal form layout ──
+ * Used by the daily logs drawer, the missing-schedule drawer, the record
+ * modal and the scan review modal. Classes are global because Ant Design
+ * renders drawers and modals in portals.
+ */
+.erp-att-form .ant-form-item {
+  margin-bottom: 16px;
+}
+
+.erp-att-form .ant-form-item-label > label {
+  color: var(--erp-n-800, #1e293b);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.erp-att-form .ant-form-item-explain-error,
+.erp-att-field-error {
+  margin: 4px 0 0;
+  color: var(--ant-color-error, #d32f2f);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.erp-att-form .ant-form-item-extra {
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+}
+
+.erp-att-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+.erp-att-form-context {
+  margin: 0 0 12px;
+  color: var(--erp-n-600, #475569);
+  font-size: 13px;
+}
+
+.erp-att-form-modal .ant-modal-header {
+  margin-bottom: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-n-150, #e2e8f0);
+}
+
+.erp-att-form-modal .ant-modal-body {
+  padding-top: 16px;
+}
+
+.erp-att-form-modal .ant-modal-footer {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--erp-n-150, #e2e8f0);
+}
+
+.erp-att-drawer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.erp-att-drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.erp-att-drawer-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-n-150, #e2e8f0);
+  color: var(--erp-n-600, #475569);
+  font-size: 13px;
+}
+
+.erp-att-drawer-summary strong {
+  color: var(--erp-n-900, #0f172a);
+  font-weight: 600;
+}
+
+.erp-att-form-drawer .ant-drawer-header {
+  border-bottom: 1px solid var(--erp-n-150, #e2e8f0);
+}
+
+.erp-att-form-drawer .ant-drawer-footer {
+  border-top: 1px solid var(--erp-n-150, #e2e8f0);
+}
+
+.erp-att-form-drawer .ant-picker,
+.erp-att-form-drawer .ant-input,
+.erp-att-form-drawer textarea.ant-input {
+  border-radius: 10px;
+}
+
+.erp-att-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.erp-att-choice-list .ant-btn {
+  justify-content: flex-start;
+  height: auto;
+  padding: 10px 14px;
+  border-radius: 10px;
+  text-align: start;
+}
+
+/* ── Daily logs drawer (AttendanceDailyLogsDrawer.tsx) ── */
+
+.erp-att-daily-drawer .ant-drawer-content-wrapper {
+  max-width: 100vw;
+}
+
+/* Shared detailDrawerStyles lock height: 52 — let this title grow. */
+.erp-att-daily-drawer.ant-drawer .ant-drawer-header,
+.erp-att-daily-drawer .ant-drawer-header {
+  display: flex !important;
+  align-items: center !important;
+  box-sizing: border-box !important;
+  height: auto !important;
+  min-height: 72px !important;
+  max-height: none !important;
+  padding: 16px 20px !important;
+  /* Space below the header block before the body content. */
+  margin-bottom: 12px !important;
+  overflow: visible !important;
+}
+
+.erp-att-daily-drawer .ant-drawer-header-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  margin-inline-end: 12px;
+}
+
+.erp-att-daily-drawer .ant-drawer-title {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.35;
+  white-space: normal;
+  overflow: visible;
+}
+
+.erp-att-daily-drawer .ant-drawer-extra {
+  align-self: center;
+  margin-top: 0;
+  padding-bottom: 0;
+}
+
+.erp-att-daily-drawer .ant-drawer-close {
+  align-self: center;
+  margin-top: 0;
+}
+
+.erp-att-daily-drawer .ant-drawer-body {
+  background: var(--erp-n-50, #f8fafc);
+}
+
+/* Name, ID, period and position — vertically centered with the avatar. */
+.erp-att-dd-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding-bottom: 0;
+}
+
+.erp-att-dd-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.erp-att-dd-head-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.erp-att-dd-name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--erp-n-900, #0f172a);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-att-dd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.erp-att-dd-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--erp-n-100, #f1f5f9);
+  color: var(--erp-n-700, #334155);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.erp-att-dd-position {
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-att-dd-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--erp-n-150, #e2e8f0);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.erp-att-dd-sum {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--erp-n-100, #f1f5f9);
+  color: var(--erp-n-800, #1e293b);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.erp-att-dd-sum dt {
+  margin: 0;
+  color: var(--erp-n-600, #475569);
+}
+
+.erp-att-dd-sum dd {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.erp-att-dd-sum--danger dd {
+  color: #b91c1c;
+}
+
+.erp-att-dd-sum--warn dd {
+  color: #92400e;
+}
+
+.erp-att-dd-sum--ok dd {
+  color: #166534;
+}
+
+.erp-att-dd-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.erp-att-dd-legend.ant-collapse {
+  border: 1px solid var(--erp-n-150, #e2e8f0);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.erp-att-dd-legend.ant-collapse > .ant-collapse-item {
+  border-bottom: 0;
+}
+
+.erp-att-dd-legend .ant-collapse-header {
+  padding-block: 10px !important;
+  color: var(--erp-n-700, #334155);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.erp-att-dd-legend-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.erp-att-dd-legend-body h4 {
+  margin: 0 0 8px;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.erp-att-dd-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.erp-att-dd-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--erp-n-700, #334155);
+  font-size: 12px;
+}
+
+.erp-att-dd-card {
+  display: flex;
+  flex-direction: column;
+  max-height: min(70vh, 640px);
+  overflow: hidden;
+  border: 1px solid var(--erp-n-150, #e2e8f0);
+  border-radius: 12px;
+  background: #ffffff;
+  transition: opacity 120ms ease;
+}
+
+.erp-att-dd-card.is-fetching {
+  opacity: 0.7;
+}
+
+.erp-att-dd-selectall {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--erp-n-150, #e2e8f0);
+  background: var(--erp-n-50, #f8fafc);
+  font-size: 13px;
+}
+
+/* Only the day rows scroll; column labels stay pinned above this pane.
+ * Scrollbar matches `.sb-scroll` in sidebar.css (thin thumb, transparent track). */
+.erp-att-dd-list-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.18) transparent;
+}
+
+.erp-att-dd-list-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.erp-att-dd-list-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.erp-att-dd-list-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.18);
+}
+
+.erp-att-dd-list-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.28);
+}
+
+.erp-att-dd-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * Day row grid — fixed tracks for clocks / flags / deduction / records so
+ * uppercase headers never collide; status takes the leftover width.
+ */
+.erp-att-day {
+  display: grid;
+  grid-template-columns:
+    var(--att-chk, 0px)
+    88px
+    minmax(132px, 1.4fr)
+    72px
+    72px
+    88px
+    64px
+    88px
+    40px;
+  grid-template-areas: 'chk date status in out flags ded rec act';
+  align-items: center;
+  column-gap: 4px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--erp-n-100, #f1f5f9);
+  border-inline-start: 3px solid transparent;
+  color: var(--erp-n-900, #0f172a);
+  font-size: 13px;
+}
+
+.erp-att-dd-card.is-selectable .erp-att-day {
+  --att-chk: 36px;
+}
+
+.erp-att-dd-list > .erp-att-day:last-child {
+  border-bottom: 0;
+}
+
+.erp-att-day-cell {
+  min-width: 0;
+  padding: 10px 8px;
+  overflow: hidden;
+}
+
+/* The drawer renders in a portal, outside .erp-attendance-v2. */
+.erp-att-daily-drawer .erp-att-dash {
+  color: var(--erp-n-500, #64748b);
+}
+
+.erp-att-daily-drawer .erp-att-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.erp-att-daily-drawer .erp-att-num--muted {
+  color: var(--erp-n-500, #64748b);
+  font-weight: 400;
+}
+
+.erp-att-daily-drawer .erp-att-num--danger {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.erp-att-day-chk {
+  grid-area: chk;
+  overflow: hidden;
+}
+
+.erp-att-day-date {
+  grid-area: date;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.25;
+}
+
+.erp-att-day-status {
+  grid-area: status;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.erp-att-day-in {
+  grid-area: in;
+}
+
+.erp-att-day-out {
+  grid-area: out;
+}
+
+.erp-att-day-flags {
+  grid-area: flags;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.erp-att-day-ded {
+  grid-area: ded;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-att-day-rec {
+  grid-area: rec;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.erp-att-day-act {
+  grid-area: act;
+  display: flex;
+  justify-content: center;
+  padding-inline: 4px;
+}
+
+.erp-att-day-weekday {
+  color: var(--erp-n-600, #475569);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.erp-att-day-daynum {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.erp-att-day-mlabel {
+  display: none;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+}
+
+.erp-att-day .erp-att-status-badge.ant-tag {
+  max-width: 100%;
+  margin-inline-end: 0;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-att-day-note {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-att-day-status .ant-tag-bordered {
+  max-width: 100%;
+  height: auto;
+}
+
+.erp-att-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-att-clock-value--corrected {
+  color: #166534;
+  font-weight: 600;
+}
+
+.erp-att-corrected {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--erp-n-100, #f1f5f9);
+  color: var(--erp-n-700, #334155);
+  cursor: default;
+}
+
+.erp-att-flag-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  cursor: default;
+}
+
+.erp-att-corrected:focus-visible,
+.erp-att-flag-icon:focus-visible,
+.erp-att-rec-icon-static:focus-visible,
+.erp-att-day-note:focus-visible {
+  outline: 2px solid var(--erp-accent, #f47b20);
+  outline-offset: 1px;
+}
+
+.erp-att-day--muted {
+  background: var(--erp-n-50, #f8fafc);
+  color: var(--erp-n-600, #475569);
+}
+
+.erp-att-day--muted .erp-att-day-daynum {
+  font-weight: 500;
+}
+
+.erp-att-day--muted .erp-att-status-badge.ant-tag {
+  opacity: 0.8;
+}
+
+.erp-att-day--absent {
+  border-inline-start-color: #fca5a5;
+}
+
+.erp-att-day--selected {
+  background: var(--erp-accent-wash, #fef0e6);
+}
+
+.erp-att-day--head {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  min-height: 40px;
+  border-bottom: 1px solid var(--erp-n-150, #e2e8f0);
+  background: var(--erp-n-50, #f8fafc);
+  color: var(--erp-n-600, #475569);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.erp-att-day--head .erp-att-day-cell {
+  padding-block: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-att-day--head .erp-att-day-ded,
+.erp-att-day--head .erp-att-day-rec,
+.erp-att-day--head .erp-att-day-in,
+.erp-att-day--head .erp-att-day-out,
+.erp-att-day--head .erp-att-day-flags {
+  overflow: hidden;
+}
+
+/* Mid-width drawer / laptop: keep columns from crushing into each other. */
+@media (max-width: 1100px) {
+  .erp-att-day {
+    grid-template-columns:
+      var(--att-chk, 0px)
+      80px
+      minmax(120px, 1.2fr)
+      64px
+      64px
+      76px
+      56px
+      76px
+      36px;
+    column-gap: 2px;
+  }
+}
+
+@media (max-width: 767px) {
+  .erp-att-daily-drawer .ant-drawer-content-wrapper {
+    width: 100% !important;
+  }
+
+  .erp-att-dd-nav .ant-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .erp-att-dd-summary {
+    gap: 6px;
+  }
+
+  .erp-att-day--head {
+    display: none;
+  }
+
+  .erp-att-day {
+    grid-template-columns: var(--att-chk, 0px) repeat(3, minmax(0, 1fr)) 40px;
+    grid-template-areas:
+      'chk date date date act'
+      '. status status status status'
+      '. in out ded ded'
+      '. flags flags rec rec';
+    row-gap: 6px;
+    column-gap: 8px;
+    min-height: 0;
+    padding-block: 10px;
+  }
+
+  .erp-att-day-cell {
+    padding: 4px 8px;
+  }
+
+  .erp-att-day-in,
+  .erp-att-day-out,
+  .erp-att-day-ded {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: start;
+  }
+
+  .erp-att-day-mlabel {
+    display: block;
+  }
+
+  .erp-att-day-date {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .erp-att-day-act .ant-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .erp-att-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── Scan review section (AttendanceScanReviewSection.tsx) ── */
+
+.erp-attendance-v2 .erp-att-scan-card.erp-pro-card {
+  border: 1px solid var(--att-divider);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.erp-att-scan-card .erp-users-toolbar {
+  padding: 14px 16px 10px;
+}
+
+.erp-att-scan-card .erp-pro-card-toolbar-title {
+  font-size: 15px;
+}
+
+.erp-att-scan-counts {
+  padding: 4px 16px 10px;
+}
+
+.erp-att-scan-counts-title {
+  margin: 0 0 6px;
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.erp-att-scan-counts ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.erp-att-scan-counts li {
+  padding: 3px 10px;
+  border: 1px solid var(--att-divider);
+  border-radius: 8px;
+  color: var(--erp-n-700, #334155);
+  font-size: 12px;
+}
+
+.erp-att-scan-counts li strong {
+  color: var(--erp-n-900, #0f172a);
+  font-weight: 600;
+}
+
+.erp-att-scan-decision {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--erp-n-800, #1e293b);
+  font-size: 13px;
+}
+
+.erp-att-scan-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--erp-n-400, #94a3b8);
+}
+
+.erp-att-scan-dot--ok {
+  background: #16a34a;
+}
+
+.erp-att-scan-dot--late {
+  background: #d97706;
+}
+
+.erp-att-scan-card .erp-pro-table-card-body {
+  padding: 0;
+}
+
+.erp-att-scan-card .ant-table-small .ant-table-tbody > tr > td {
+  padding-block: 6px;
 }

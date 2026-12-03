@@ -571,16 +571,24 @@
 }
 
 .erp-employees-v2 .erp-employees-hero .erp-users-stat-chip {
-  box-shadow: 0 2px 6px rgba(10, 36, 32, 0.2);
+  /* Icon tiles keep tinted fills; deepen shadow so they read on the navy panel. */
+  box-shadow: 0 2px 6px rgba(10, 36, 32, 0.28);
 }
 
+/* Labels and subtitles on the navy banner: light text for WCAG AA on the brand panel. */
 .erp-employees-v2 .erp-employees-hero .erp-users-stat-label {
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .erp-employees-v2 .erp-employees-hero .erp-users-stat-value {
   color: #ffffff;
   font-variant-numeric: tabular-nums;
+}
+
+.erp-employees-v2 .erp-employees-hero .erp-att-stat-hint,
+.erp-employees-v2 .erp-employees-hero .erp-users-stat-hint,
+.erp-employees-v2 .erp-employees-hero .erp-users-cell-sub {
+  color: rgba(255, 255, 255, 0.72);
 }
 
 /* ── List card ── */

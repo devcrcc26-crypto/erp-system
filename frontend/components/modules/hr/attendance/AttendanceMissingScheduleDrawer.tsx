@@ -1,7 +1,10 @@
 'use client';
 
+import './attendance-v2.css';
+
 import { useEffect, useMemo, useState } from 'react';
 import { Button, DatePicker, Drawer, Form, Input } from 'antd';
+import { ArrowLeftOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
@@ -13,6 +16,7 @@ import { useCurrentUser } from '@/lib/query/profile';
 import { useOnBehalfEligibleEmployees } from '@/lib/query/on-behalf';
 import { useSubmitSiteAssignment } from '@/lib/query/site-assignment';
 import { requestWorkFromHomeDay } from '@/lib/api/work-from-home.api';
+import { DRAWER_WIDTH_STANDARD, detailDrawerStyles } from '@/lib/theme/layout';
 import { notifyApiError } from '@/lib/utils/notify-api-error';
 
 interface AttendanceMissingScheduleDrawerProps {
@@ -140,48 +144,63 @@ export default function AttendanceMissingScheduleDrawer({
         ? t('pages.hr.attendance.importModal.submitWorkFromHome')
         : t('pages.hr.attendance.importModal.missingScheduleDrawerTitle');
 
+  const submitLoading = mode === 'site' ? submitSite.isPending : submittingWfh;
+
+  function handleSubmit(): void {
+    if (mode === 'site') {
+      void handleSiteSubmit();
+    } else if (mode === 'wfh') {
+      void handleWfhSubmit();
+    }
+  }
+
   return (
     <Drawer
       open={open}
       onClose={onClose}
-      width={420}
+      rootClassName="erp-responsive-drawer erp-att-form-drawer"
+      size={DRAWER_WIDTH_STANDARD}
+      styles={detailDrawerStyles}
       title={title}
       destroyOnHidden
       footer={
-        mode === 'site' ? (
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => setMode(null)}>{t('common.back')}</Button>
+        <div className="erp-att-drawer-footer">
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          {mode !== null ? (
             <Button
               type="primary"
-              loading={submitSite.isPending}
-              onClick={() => void handleSiteSubmit()}
+              loading={submitLoading}
+              onClick={handleSubmit}
             >
               {t('common.submit')}
             </Button>
-          </div>
-        ) : mode === 'wfh' ? (
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => setMode(null)}>{t('common.back')}</Button>
-            <Button
-              type="primary"
-              loading={submittingWfh}
-              onClick={() => void handleWfhSubmit()}
-            >
-              {t('common.submit')}
-            </Button>
-          </div>
-        ) : null
+          ) : null}
+        </div>
       }
     >
-      <p className="mb-3 text-[13px] text-slate-600">
-        {employeeName} · {monthStart.format('MMMM YYYY')}
+      <p className="erp-att-drawer-summary">
+        <strong>{employeeName}</strong>
+        <span aria-hidden>·</span>
+        <span>{monthStart.format('MMMM YYYY')}</span>
       </p>
 
+      {mode !== null ? (
+        <Button
+          type="text"
+          size="small"
+          icon={<ArrowLeftOutlined />}
+          className="mb-3 -ms-2"
+          onClick={() => setMode(null)}
+        >
+          {t('common.back')}
+        </Button>
+      ) : null}
+
       {mode === null ? (
-        <div className="flex flex-col gap-2">
+        <div className="erp-att-choice-list">
           {canSubmitOnBehalf ? (
             <>
-              <Button type="primary" onClick={() => setMode('site')}>
+              <Button onClick={() => setMode('site')}>
                 {t('pages.hr.attendance.importModal.submitSiteAssignment')}
               </Button>
               <Button onClick={() => setMode('wfh')}>
@@ -189,7 +208,7 @@ export default function AttendanceMissingScheduleDrawer({
               </Button>
             </>
           ) : (
-            <p className="text-[12px] text-slate-500">
+            <p className="m-0 text-[13px] text-slate-600">
               {t('pages.hr.attendance.importModal.onBehalfRequired')}
             </p>
           )}
@@ -197,7 +216,12 @@ export default function AttendanceMissingScheduleDrawer({
       ) : null}
 
       {mode === 'site' ? (
-        <Form form={siteForm} layout="vertical">
+        <Form
+          form={siteForm}
+          layout="vertical"
+          requiredMark={false}
+          className="erp-att-form"
+        >
           <Form.Item label={t('pages.hr.siteAssignments.form.dateRange')}>
             <span className="text-[13px]">
               {monthStart.format('YYYY-MM-DD')} – {monthEnd.format('YYYY-MM-DD')}
@@ -221,7 +245,12 @@ export default function AttendanceMissingScheduleDrawer({
       ) : null}
 
       {mode === 'wfh' ? (
-        <Form form={wfhForm} layout="vertical">
+        <Form
+          form={wfhForm}
+          layout="vertical"
+          requiredMark={false}
+          className="erp-att-form"
+        >
           <Form.Item
             name="date"
             label={t('pages.hr.attendance.workFromHome.fields.date')}

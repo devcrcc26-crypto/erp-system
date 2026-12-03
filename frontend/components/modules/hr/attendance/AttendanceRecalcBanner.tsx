@@ -21,6 +21,11 @@ export interface AttendanceRecalcBannerProps {
   jobId?: string | null;
   /** Skip all requests (e.g. the viewer cannot see attendance). */
   enabled?: boolean;
+  /**
+   * Render nothing while the job is still running (a parent shows progress,
+   * e.g. in the attention bar). The finished message and data refresh still work.
+   */
+  hideRunning?: boolean;
 }
 
 function isFinished(job: AttendanceRecalcJob): boolean {
@@ -34,6 +39,7 @@ function isFinished(job: AttendanceRecalcJob): boolean {
 export default function AttendanceRecalcBanner({
   jobId = null,
   enabled = true,
+  hideRunning = false,
 }: AttendanceRecalcBannerProps): React.ReactNode {
   const { t } = useEpcTranslation();
   const queryClient = useQueryClient();
@@ -56,7 +62,12 @@ export default function AttendanceRecalcBanner({
     }
   }, [finishedId, queryClient]);
 
-  if (!enabled || !job || dismissedId === job.id) {
+  if (
+    !enabled ||
+    !job ||
+    dismissedId === job.id ||
+    (hideRunning && !isFinished(job))
+  ) {
     return null;
   }
 

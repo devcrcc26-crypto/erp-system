@@ -1,7 +1,9 @@
 'use client';
 
+import './attendance-v2.css';
+
 import { useMemo, useState } from 'react';
-import { App, Button, Input, Modal, Segmented, Space, Table, Tag } from 'antd';
+import { App, Button, Input, Modal, Segmented, Space, Table } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ClockCircleOutlined } from '@ant-design/icons';
 import TableEmptyState from '@/components/ui/TableEmptyState';
@@ -17,9 +19,10 @@ import {
 } from '@/lib/query/attendance';
 import { notifyApiError } from '@/lib/utils/notify-api-error';
 
-const DECISION_COLORS: Record<AttendanceScanReviewDecision, string> = {
-  EXCUSED: 'green',
-  MARKED_LATE: 'orange',
+/** Decisions are shown as neutral text with a small dot, never as coloured tags. */
+const DECISION_DOT_CLASS: Record<AttendanceScanReviewDecision, string> = {
+  EXCUSED: 'erp-att-scan-dot--ok',
+  MARKED_LATE: 'erp-att-scan-dot--late',
 };
 
 const KEY = 'pages.hr.attendance.review.scanReview';
@@ -113,23 +116,26 @@ export default function AttendanceScanReviewSection({
       key: 'scanTime',
       width: 110,
       render: (value: string | null) => (
-        <span className="erp-att-num erp-att-num--warn">{value ?? '-'}</span>
+        <span className="erp-att-num">{value ?? '-'}</span>
       ),
     },
     {
       title: t(`${KEY}.colDecision`),
       key: 'decision',
       width: 130,
-      render: (_: unknown, row) =>
-        row.decision ? (
-          <Tag color={DECISION_COLORS[row.decision]} className="m-0 rounded-full">
-            {t(`${KEY}.decision${row.decision}`)}
-          </Tag>
-        ) : (
-          <Tag color="blue" className="m-0 rounded-full">
-            {t(`${KEY}.pending`)}
-          </Tag>
-        ),
+      render: (_: unknown, row) => (
+        <span className="erp-att-scan-decision">
+          <span
+            aria-hidden
+            className={`erp-att-scan-dot ${
+              row.decision ? DECISION_DOT_CLASS[row.decision] : ''
+            }`}
+          />
+          {row.decision
+            ? t(`${KEY}.decision${row.decision}`)
+            : t(`${KEY}.pending`)}
+        </span>
+      ),
     },
     {
       title: t(`${KEY}.colNote`),
@@ -159,9 +165,9 @@ export default function AttendanceScanReviewSection({
     {
       title: t(`${KEY}.colActions`),
       key: 'actions',
-      width: 200,
+      width: 170,
       render: (_: unknown, row) => (
-        <Space size={6}>
+        <Space size={4}>
           <Button
             size="small"
             disabled={row.decision === 'EXCUSED'}
@@ -186,7 +192,7 @@ export default function AttendanceScanReviewSection({
   }
 
   return (
-    <div className="erp-pro-card">
+    <div className="erp-pro-card erp-att-scan-card">
       <div className="erp-pro-card-toolbar erp-users-toolbar">
         <div className="erp-users-toolbar-title flex min-w-0 flex-col gap-0.5">
           <div className="flex items-center gap-2.5">
@@ -207,17 +213,14 @@ export default function AttendanceScanReviewSection({
       </div>
 
       {employees.length > 0 ? (
-        <div className="px-5 pt-3 pb-1">
-          <p className="m-0 mb-2 text-xs font-semibold tracking-wide text-slate-600 uppercase">
+        <div className="erp-att-scan-counts">
+          <p className="erp-att-scan-counts-title">
             {t(`${KEY}.monthlyCounts`)}
           </p>
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+          <ul>
             {employees.map((row) => (
-              <li
-                key={row.employeeId}
-                className="rounded-lg bg-slate-50 px-3 py-1.5 text-[13px] text-slate-700"
-              >
-                <span className="font-medium text-slate-900">{row.employeeName}</span>
+              <li key={row.employeeId}>
+                <strong>{row.employeeName}</strong>
                 {' · '}
                 {t(`${KEY}.countSummary`, {
                   total: String(row.total),
@@ -237,9 +240,10 @@ export default function AttendanceScanReviewSection({
           rowKey="dailyLogId"
           columns={columns}
           dataSource={visible}
+          size="small"
           loading={query.isFetching}
-          pagination={visible.length > 20 ? { pageSize: 20 } : false}
-          scroll={{ x: 1000 }}
+          pagination={visible.length > 20 ? { pageSize: 20, size: 'small' } : false}
+          scroll={{ x: 880 }}
           locale={{
             emptyText: (
               <TableEmptyState
@@ -252,6 +256,8 @@ export default function AttendanceScanReviewSection({
       </div>
 
       <Modal
+        rootClassName="erp-att-correct-modal erp-att-form-modal"
+        centered
         open={target != null}
         title={
           target

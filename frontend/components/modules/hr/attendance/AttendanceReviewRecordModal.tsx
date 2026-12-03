@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   App,
+  Button,
   Checkbox,
   DatePicker,
   Form,
@@ -609,26 +610,41 @@ export default function AttendanceReviewRecordModal({
 
   return (
     <Modal
-      rootClassName="erp-att-correct-modal erp-att-record-modal"
+      rootClassName="erp-att-correct-modal erp-att-form-modal erp-att-record-modal"
       title={
-        <span className="flex items-center gap-2">
-          <ReviewRecordTypeIcon type={recordType} />
-          {isEdit
-            ? t(`${prefix}.modalTitleEdit`, { type: typeLabel })
-            : t(`${prefix}.modalTitleCreate`, { type: typeLabel })}
+        <span className="erp-att-modal-title">
+          <span className={`erp-att-modal-type erp-att-modal-type--${recordType}`}>
+            <ReviewRecordTypeIcon type={recordType} />
+          </span>
+          <span className="erp-att-modal-title-text">
+            <span className="erp-att-modal-title-main">
+              {isEdit
+                ? t(`${prefix}.modalTitleEdit`, { type: typeLabel })
+                : t(`${prefix}.modalTitleCreate`, { type: typeLabel })}
+            </span>
+            <span className="erp-att-modal-title-sub">{typeLabel}</span>
+          </span>
         </span>
       }
       open={open}
       onCancel={onClose}
-      onOk={() => void handleOk()}
-      okText={isEdit ? t(`${prefix}.saveEdit`) : t(`${prefix}.saveCreate`)}
-      cancelText={t('common.cancel')}
-      okButtonProps={{ disabled: okDisabled }}
-      confirmLoading={submitting}
       destroyOnHidden
       centered
       width={560}
-      styles={{ body: { paddingTop: 12, maxHeight: '70vh', overflowY: 'auto' } }}
+      styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
+      footer={
+        <div className="erp-att-drawer-footer">
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button
+            type="primary"
+            disabled={okDisabled}
+            loading={submitting}
+            onClick={() => void handleOk()}
+          >
+            {isEdit ? t(`${prefix}.saveEdit`) : t(`${prefix}.saveCreate`)}
+          </Button>
+        </div>
+      }
     >
       <div className="erp-att-record-meta">
         <span className="erp-att-record-meta-label">
@@ -663,6 +679,7 @@ export default function AttendanceReviewRecordModal({
         form={form}
         layout="vertical"
         requiredMark={false}
+        className="erp-att-form"
         initialValues={initialValues}
       >
         {isRangeMode ? (
@@ -735,7 +752,7 @@ export default function AttendanceReviewRecordModal({
               </div>
             )}
             {recordType === 'FIELD_MOVEMENT' && fmSelected.length === 0 ? (
-              <p className="erp-att-record-hint erp-att-record-hint--warn">
+              <p className="erp-att-field-error" role="alert">
                 {t(`${prefix}.fmNoEligibleDays`)}
               </p>
             ) : null}

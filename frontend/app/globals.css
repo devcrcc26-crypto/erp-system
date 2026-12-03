@@ -1307,6 +1307,64 @@ main::-webkit-scrollbar,
   background: var(--erp-n-150) !important;
 }
 
+/* Nested / second-level menus (Add record → Leave, View record → …). */
+.erp-row-actions-menu.ant-dropdown-menu-submenu-popup .ant-dropdown-menu,
+.erp-row-actions-menu .ant-dropdown-menu-submenu-popup .ant-dropdown-menu {
+  min-width: 200px;
+  padding: 6px !important;
+  border-radius: 14px !important;
+  box-shadow:
+    0 0 0 1px rgba(16, 24, 40, 0.05),
+    0 4px 8px -2px rgba(16, 24, 40, 0.06),
+    0 16px 36px -6px rgba(16, 24, 40, 0.14) !important;
+}
+
+.erp-row-actions-menu .ant-dropdown-menu-submenu-title {
+  gap: 10px;
+  min-height: 38px;
+  padding: 5px 10px 5px 6px !important;
+  border-radius: 10px !important;
+  color: var(--erp-n-800);
+  font-size: calc(13px * var(--erp-font-scale));
+  font-weight: 500;
+}
+
+.erp-row-actions-menu .ant-dropdown-menu-submenu-title .ant-dropdown-menu-item-icon {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  margin-inline-end: 0 !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--erp-n-100);
+  color: var(--erp-n-600);
+  font-size: 14px;
+}
+
+.erp-row-actions-menu .ant-dropdown-menu-submenu-title:hover,
+.erp-row-actions-menu .ant-dropdown-menu-submenu-open > .ant-dropdown-menu-submenu-title {
+  background: var(--erp-n-100) !important;
+  color: var(--erp-n-900);
+}
+
+.erp-row-actions-menu
+  .ant-dropdown-menu-submenu-title:hover
+  .ant-dropdown-menu-item-icon,
+.erp-row-actions-menu
+  .ant-dropdown-menu-submenu-open
+  > .ant-dropdown-menu-submenu-title
+  .ant-dropdown-menu-item-icon {
+  background: rgba(var(--erp-accent-rgb), 0.1);
+  color: var(--erp-accent-hover);
+}
+
+.erp-row-actions-menu .ant-dropdown-menu-submenu-arrow {
+  color: var(--erp-n-500);
+  inset-inline-end: 10px !important;
+}
+
 /* Shell breadcrumb - Ant Design trail in main header */
 .shell-breadcrumb.ant-breadcrumb {
   font-size: calc(12px * var(--erp-font-scale));
@@ -8553,8 +8611,16 @@ main::-webkit-scrollbar,
   outline-offset: 2px;
 }
 
-:is(.erp-users-page, .erp-pro-list-page) .erp-brand-hero.erp-brand-hero :is([class*='-meta'], .erp-users-email, .erp-users-cell-sub) {
-  color: rgba(255, 255, 255, 0.82) !important;
+:is(.erp-users-page, .erp-pro-list-page) .erp-brand-hero.erp-brand-hero :is([class*='-meta'], .erp-users-email, .erp-users-cell-sub, .erp-att-stat-hint, .erp-users-stat-hint) {
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+
+:is(.erp-users-page, .erp-pro-list-page) .erp-brand-hero.erp-brand-hero .erp-users-stat-label {
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+
+:is(.erp-users-page, .erp-pro-list-page) .erp-brand-hero.erp-brand-hero .erp-users-stat-value {
+  color: #ffffff !important;
 }
 
 :is(.erp-users-page, .erp-pro-list-page) .erp-brand-hero.erp-brand-hero :is([class*='-meta']) strong {

@@ -1350,6 +1350,39 @@
         "emptyTitle": "{{month}} {{year}} 暂无考勤数据",
         "emptyDescription": "请导入得力 e+ 月度汇总表以开始使用。请确认员工已在考勤系统中设置工号。",
         "emptyFiltered": "没有符合筛选条件的考勤记录。",
+        "period": {
+          "label": "考勤周期"
+        },
+        "tabs": {
+          "overview": "总览",
+          "imports": "导入",
+          "scanReview": "打卡复核"
+        },
+        "attention": {
+          "label": "待处理",
+          "dismiss": "关闭",
+          "pendingReview": "{{year}} 年 {{month}} 待复核",
+          "unlocked": "{{year}} 年 {{month}} 已解锁，需要重新复核",
+          "recalcStale": "已批准的请假、现场或居家变更待解锁后生效",
+          "awaitingEnrolment": "待登记：{{count}}",
+          "flagged": "异常天数：{{days}}",
+          "noImport": "{{year}} 年 {{month}} 尚未导入考勤"
+        },
+        "importsTab": {
+          "title": "导入状态",
+          "description": "{{year}} 年 {{month}} 的月度打卡导出。",
+          "none": "本月尚无导入记录。",
+          "file": "文件",
+          "importedAt": "导入时间",
+          "importedBy": "导入人",
+          "rows": "匹配行数",
+          "rejected": "拒绝行数"
+        },
+        "scanReviewTab": {
+          "title": "打卡复核",
+          "description": "仅打卡排班下首次打卡过晚的日期，请在 {{year}} 年 {{month}} 的复核页面中标记为已豁免或迟到。",
+          "open": "打开 {{year}} 年 {{month}} 复核"
+        },
         "filters": {
           "month": "月份",
           "year": "年份",
@@ -1365,7 +1398,13 @@
           "employeesHint": "有考勤记录",
           "totalPresentHint": "全体员工合计",
           "totalAbsentHint": "需薪资扣减",
-          "totalPayableHoursHint": "用于薪资计算"
+          "totalPayableHoursHint": "用于薪资计算",
+          "presentRate": "出勤率",
+          "presentRateHint": "应出勤 {{scheduled}} 天，实出勤 {{days}} 天",
+          "flaggedDays": "异常天数",
+          "flaggedDaysHint": "已处理 {{resolved}} 天",
+          "importsPending": "待导入处理",
+          "importsPendingHint": "待登记员工"
         },
         "showingPeriod": "当前显示 {{month}} {{year}}。",
         "columns": {
@@ -1563,6 +1602,8 @@
               "department": "部门",
               "hasAbsences": "有缺勤",
               "hasFlagged": "有异常日",
+              "pendingFinal": "待终审",
+              "quickFilters": "快速筛选",
               "clear": "清除筛选"
             }
           },
@@ -1573,6 +1614,19 @@
             "unlocked": "已于 {{date}} 解锁 - 原因：{{reason}}",
             "recalcStale": "本月已锁定后批准了排班 - 请解锁月份以将现场派驻 / 居家办公 / 请假应用到考勤"
           },
+          "attention": {
+            "label": "需要关注",
+            "flagged": "{{count}} 个未解决的异常日",
+            "pendingFinal": "{{days}} 天待终审",
+            "dismiss": "忽略"
+          },
+          "flags": {
+            "none": "无异常",
+            "allResolved": "已全部解决",
+            "resolved": "已解决 {{count}}",
+            "pendingFinal": "待终审 {{days}} 天"
+          },
+          "selectionBar": "批量记录操作",
           "status": {
             "PENDING_REVIEW": "待审核",
             "REVIEWED": "已审核",
@@ -1589,7 +1643,13 @@
             "totalFlaggedHint": "需说明的天数",
             "resolvedHint": "已批准的说明",
             "onLeave": "请假",
-            "onLeaveHint": "本月已批准请假天数"
+            "onLeaveHint": "本月已批准请假天数",
+            "absentDays": "缺勤天数",
+            "absentDaysHint": "全体员工合计",
+            "flaggedDays": "异常天数",
+            "flaggedDaysHint": "需说明的天数",
+            "pendingFinal": "待终审",
+            "pendingFinalHint": "仅经一级批准的天数"
           },
           "importMeta": "于 {{date}} 从 {{file}} 导入 · 已处理 {{count}} 名员工",
           "wouldDeduct": "将扣 {{days}} 天（未执行）",
@@ -1774,6 +1834,29 @@
           "noExplanation": "尚未提交说明",
           "noFieldMovement": "无外出登记",
           "correctedFrom": "原时间 {{time}}",
+          "correctedMarker": "已更正的打卡时间",
+          "correctionNoteMin": "更正说明至少需要 10 个字符",
+          "statPaid": "计薪",
+          "statLeave": "休假",
+          "resolvedCount": "已处理 {{count}}",
+          "employeeNumber": "员工编号",
+          "employeePosition": "第 {{current}} / {{total}} 位",
+          "prevEmployee": "上一位员工",
+          "nextEmployee": "下一位员工",
+          "colIn": "上班",
+          "colOut": "下班",
+          "colFlags": "异常",
+          "colDeduction": "扣减",
+          "colRecords": "记录",
+          "rowActions": "{{date}} 的操作",
+          "actionCorrect": "更正打卡",
+          "actionViewRecord": "查看记录",
+          "legendTitle": "图例",
+          "legendStatus": "每日状态",
+          "legendFlags": "异常标记",
+          "legendResolved": "异常已处理",
+          "legendRecords": "记录与标记",
+          "legendCorrected": "已更正的打卡时间（悬停查看原时间）",
           "firstTierBadge": "主管已批准 – 待 HR 终审",
           "firstTierTooltip": "申请 {{requestNumber}} · 一级审批 {{role}}"
         },

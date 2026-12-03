@@ -1350,6 +1350,39 @@
         "emptyTitle": "No attendance data for {{month}} {{year}}",
         "emptyDescription": "Import the monthly export from Deli e+ to get started. Make sure employees have their IDs set in the attendance system.",
         "emptyFiltered": "No attendance records match your filters.",
+        "period": {
+          "label": "Attendance period"
+        },
+        "tabs": {
+          "overview": "Overview",
+          "imports": "Imports",
+          "scanReview": "Scan review"
+        },
+        "attention": {
+          "label": "Needs attention",
+          "dismiss": "Dismiss",
+          "pendingReview": "{{month}} {{year}} is pending review",
+          "unlocked": "{{month}} {{year}} was unlocked and needs review",
+          "recalcStale": "Approved leave, site or WFH changes wait for unlock",
+          "awaitingEnrolment": "Awaiting enrolment: {{count}}",
+          "flagged": "Flagged days: {{days}}",
+          "noImport": "No attendance imported for {{month}} {{year}}"
+        },
+        "importsTab": {
+          "title": "Import status",
+          "description": "Monthly clock export for {{month}} {{year}}.",
+          "none": "No import found for this month yet.",
+          "file": "File",
+          "importedAt": "Imported",
+          "importedBy": "Imported by",
+          "rows": "Rows matched",
+          "rejected": "Rejected rows"
+        },
+        "scanReviewTab": {
+          "title": "Scan review",
+          "description": "Late first scans on scan-only schedules are excused or marked late on the {{month}} {{year}} review page.",
+          "open": "Open {{month}} {{year}} review"
+        },
         "filters": {
           "month": "Month",
           "year": "Year",
@@ -1365,7 +1398,13 @@
           "employeesHint": "With attendance records",
           "totalPresentHint": "Across all employees",
           "totalAbsentHint": "Requiring payroll deduction",
-          "totalPayableHoursHint": "For salary calculation"
+          "totalPayableHoursHint": "For salary calculation",
+          "presentRate": "Present rate",
+          "presentRateHint": "{{days}} of {{scheduled}} scheduled days",
+          "flaggedDays": "Flagged days",
+          "flaggedDaysHint": "{{resolved}} resolved",
+          "importsPending": "Imports pending",
+          "importsPendingHint": "Awaiting enrolment"
         },
         "showingPeriod": "Showing {{month}} {{year}}.",
         "columns": {
@@ -1563,6 +1602,8 @@
               "department": "Department",
               "hasAbsences": "Has absences",
               "hasFlagged": "Has flagged days",
+              "pendingFinal": "Pending final approval",
+              "quickFilters": "Quick filters",
               "clear": "Clear filters"
             }
           },
@@ -1573,8 +1614,21 @@
             "unlocked": "Unlocked on {{date}} - Reason: {{reason}}",
             "recalcStale": "Schedule approved after this month was locked - unlock the month to apply site / WFH / leave to attendance figures"
           },
+          "attention": {
+            "label": "Needs attention",
+            "flagged": "{{count}} unresolved flagged day(s)",
+            "pendingFinal": "{{days}} day(s) pending final approval",
+            "dismiss": "Dismiss"
+          },
+          "flags": {
+            "none": "No flags",
+            "allResolved": "All resolved",
+            "resolved": "{{count}} resolved",
+            "pendingFinal": "{{days}}d pending final"
+          },
+          "selectionBar": "Bulk record actions",
           "status": {
-            "PENDING_REVIEW": "Pending Review",
+            "PENDING_REVIEW": "Pending review",
             "REVIEWED": "Reviewed",
             "APPROVED": "Approved",
             "UNLOCKED": "Unlocked"
@@ -1589,7 +1643,13 @@
             "totalFlaggedHint": "Days requiring explanation",
             "resolvedHint": "Explanations approved",
             "onLeave": "On Leave",
-            "onLeaveHint": "Approved leave days this month"
+            "onLeaveHint": "Approved leave days this month",
+            "absentDays": "Absent Days",
+            "absentDaysHint": "Total across all employees",
+            "flaggedDays": "Flagged Days",
+            "flaggedDaysHint": "Days requiring explanation",
+            "pendingFinal": "Pending Final Approval",
+            "pendingFinalHint": "Days with first-tier approval only"
           },
           "importMeta": "Imported on {{date}} from {{file}} · {{count}} employees processed",
           "wouldDeduct": "Would deduct {{days}}d (not applied)",
@@ -1774,6 +1834,29 @@
           "noExplanation": "No explanation submitted yet",
           "noFieldMovement": "No field movement log",
           "correctedFrom": "Corrected from {{time}}",
+          "correctedMarker": "Corrected clock time",
+          "correctionNoteMin": "The correction note must be at least 10 characters",
+          "statPaid": "Paid",
+          "statLeave": "Leave",
+          "resolvedCount": "{{count}} resolved",
+          "employeeNumber": "Employee number",
+          "employeePosition": "{{current}} of {{total}}",
+          "prevEmployee": "Previous employee",
+          "nextEmployee": "Next employee",
+          "colIn": "In",
+          "colOut": "Out",
+          "colFlags": "Flags",
+          "colDeduction": "Ded.",
+          "colRecords": "Records",
+          "rowActions": "Actions for {{date}}",
+          "actionCorrect": "Correct clock",
+          "actionViewRecord": "View record",
+          "legendTitle": "Legend",
+          "legendStatus": "Day status",
+          "legendFlags": "Flags",
+          "legendResolved": "Flag resolved",
+          "legendRecords": "Records and markers",
+          "legendCorrected": "Corrected clock time (hover for the original)",
           "firstTierBadge": "Approved by supervisor – pending HR approval",
           "firstTierTooltip": "Request {{requestNumber}} · approved at {{role}}"
         },

@@ -48,9 +48,13 @@ import {
   REVIEW_RECORD_TYPES,
   ReviewRecordTypeIcon,
 } from '@/components/modules/hr/attendance/attendance-review-record-meta';
+import AttendanceAttentionBar, {
+  type AttendanceAttentionItem,
+} from '@/components/modules/hr/attendance/AttendanceAttentionBar';
 import AttendanceRecalcBanner from '@/components/modules/hr/attendance/AttendanceRecalcBanner';
 import AttendanceScanReviewSection from '@/components/modules/hr/attendance/AttendanceScanReviewSection';
 import DataTable from '@/components/ui/DataTable/DataTable';
+import ErpNotice from '@/components/ui/ErpNotice/ErpNotice';
 import TableEmptyState from '@/components/ui/TableEmptyState';
 import {
   useCanEditAttendance,
@@ -71,6 +75,7 @@ import type {
 } from '@/lib/api/attendance.types';
 import {
   useApproveAttendanceMonth,
+  useActiveAttendanceRecalcJob,
   useAttendanceMonthlyApproval,
   useAttendanceRecordsAll,
   useMarkAttendanceMonthReviewed,
@@ -93,6 +98,10 @@ const STATUS_COLORS: Record<AttendanceMonthStatus, string> = {
   APPROVED: 'green',
   UNLOCKED: 'gold',
 };
+
+const REVIEW_TABLE_ID = 'attendance-review-table';
+
+type QuickFilterKey = 'absences' | 'flagged' | 'pendingFinal';
 
 export interface AttendanceReviewPageContentProps {
   month: number;
@@ -129,7 +138,11 @@ function toNumber(value: number | string | null | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function statusBanner(
+/**
+ * One-line detail for a settled month (who approved it, or why it was
+ * unlocked). Open months need no line: the status tag already says it.
+ */
+function statusDetail(
   status: AttendanceMonthStatus | undefined,
   t: (key: string, values?: Record<string, string>) => string,
   meta: {
@@ -138,49 +151,18 @@ function statusBanner(
     unlockedAt?: string | null;
     unlockReason?: string | null;
   },
-): {
-  type: 'info' | 'warning' | 'success' | 'error';
-  message: string;
-  icon: React.ReactNode;
-} | null {
-  if (!status) {
-    return null;
-  }
+): string | null {
   switch (status) {
-    case 'PENDING_REVIEW':
-      return {
-        type: 'info',
-        icon: <ClockCircleOutlined />,
-        message: t('pages.hr.attendance.review.banner.pending'),
-      };
-    case 'REVIEWED':
-      return {
-        type: 'warning',
-        icon: <CheckCircleOutlined />,
-        message: t('pages.hr.attendance.review.banner.reviewed'),
-      };
     case 'APPROVED':
-      return {
-        type: 'success',
-        icon: <CheckCircleOutlined />,
-        message: t('pages.hr.attendance.review.banner.approved', {
-          date: meta.approvedAt
-            ? new Date(meta.approvedAt).toLocaleString()
-            : '-',
-          name: meta.approverName ?? '-',
-        }),
-      };
+      return t('pages.hr.attendance.review.banner.approved', {
+        date: meta.approvedAt ? new Date(meta.approvedAt).toLocaleString() : '-',
+        name: meta.approverName ?? '-',
+      });
     case 'UNLOCKED':
-      return {
-        type: 'warning',
-        icon: <UnlockOutlined />,
-        message: t('pages.hr.attendance.review.banner.unlocked', {
-          date: meta.unlockedAt
-            ? new Date(meta.unlockedAt).toLocaleString()
-            : '-',
-          reason: meta.unlockReason ?? '-',
-        }),
-      };
+      return t('pages.hr.attendance.review.banner.unlocked', {
+        date: meta.unlockedAt ? new Date(meta.unlockedAt).toLocaleString() : '-',
+        reason: meta.unlockReason ?? '-',
+      });
     default:
       return null;
   }
@@ -207,9 +189,7 @@ export default function AttendanceReviewPageContent({
   const [departmentFilter, setDepartmentFilter] = useState<
     string | undefined
   >();
-  const [flagFilter, setFlagFilter] = useState<Array<'absences' | 'flagged'>>(
-    [],
-  );
+  const [flagFilter, setFlagFilter] = useState<QuickFilterKey[]>([]);
   const [search, setSearch] = useState('');
   const [payrollAttention, setPayrollAttention] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
@@ -260,9 +240,6 @@ export default function AttendanceReviewPageContent({
   );
 
   const summary = useMemo(() => {
-    const employeesWithFlags = records.filter(
-      (row) => toNumber(row.flaggedDays) > 0,
-    ).length;
     const totalFlagged = records.reduce(
       (sum, row) => sum + toNumber(row.flaggedDays),
       0,
@@ -273,17 +250,25 @@ export default function AttendanceReviewPageContent({
     );
     return {
       totalEmployees: records.length,
-      employeesWithFlags,
-      totalFlagged,
-      totalResolved,
-      totalLeaveDays: records.reduce(
-        (sum, row) => sum + toNumber(row.leaveDaysThisMonth),
+      totalAbsent: records.reduce(
+        (sum, row) => sum + toNumber(row.absentDays),
         0,
       ),
+      totalFlagged,
+      totalResolved,
     };
   }, [records]);
 
-  const banner = statusBanner(approval?.status, t, {
+  const activeRecalcJob = useActiveAttendanceRecalcJob(canViewAttendance).data
+    ?.job;
+  const recalcRunning =
+    activeRecalcJob != null &&
+    activeRecalcJob.status !== 'COMPLETED' &&
+    activeRecalcJob.status !== 'FAILED'
+      ? activeRecalcJob
+      : null;
+
+  const detailLine = statusDetail(approval?.status, t, {
     approvedAt: approval?.approvedAt,
     approverName: approval?.approver
       ? formatUserName(approval.approver)
@@ -326,6 +311,12 @@ export default function AttendanceReviewPageContent({
       if (flagFilter.includes('flagged') && toNumber(row.flaggedDays) <= 0) {
         return false;
       }
+      if (
+        flagFilter.includes('pendingFinal') &&
+        toNumber(row.firstTierPendingDays) <= 0
+      ) {
+        return false;
+      }
       if (needle) {
         const number = row.employee.employeeId?.toLowerCase() ?? '';
         const name = formatUserName(row.employee).toLowerCase();
@@ -334,6 +325,12 @@ export default function AttendanceReviewPageContent({
       return true;
     });
   }, [records, departmentFilter, flagFilter, search]);
+
+  /** Ordered ids of the filtered rows, for the drawer's previous / next arrows. */
+  const visibleEmployeeIds = useMemo(
+    () => visibleRecords.map((row) => row.employeeId),
+    [visibleRecords],
+  );
 
   const hasActiveFilters =
     Boolean(departmentFilter) || flagFilter.length > 0 || search.trim() !== '';
@@ -405,15 +402,6 @@ export default function AttendanceReviewPageContent({
         ),
       },
       {
-        title: t('pages.hr.attendance.columns.presentDays'),
-        key: 'presentDays',
-        width: 120,
-        align: 'right',
-        render: (_: unknown, row: AttendanceRecord) => (
-          <span className="erp-att-num">{formatNumber(row.presentDays)}</span>
-        ),
-      },
-      {
         title: t('pages.hr.attendance.columns.absentDays'),
         key: 'absentDays',
         width: 100,
@@ -431,237 +419,100 @@ export default function AttendanceReviewPageContent({
         },
       },
       {
-        title: t('pages.hr.attendance.columns.unpaidLeaveDays'),
-        key: 'unpaidLeaveDays',
-        width: 120,
+        title: t('pages.hr.attendance.columns.leaveDays'),
+        key: 'leaveDays',
+        width: 110,
         align: 'right',
         render: (_: unknown, row: AttendanceRecord) => {
-          const unpaid = toNumber(row.unpaidLeaveDays ?? 0);
-          if (unpaid === 0) {
+          const leave = toNumber(row.leaveDaysThisMonth);
+          if (leave === 0) {
             return <span className="erp-att-dash">-</span>;
           }
-          return (
-            <span className="erp-att-num erp-att-num--danger">
-              {formatNumber(unpaid)}
-            </span>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.review.record.columnRecords'),
-        key: 'records',
-        width: 190,
-        render: (_: unknown, row: AttendanceRecord) => {
-          const badges: Array<{
-            type: AttendanceReviewRecordType;
-            count: number;
-          }> = [
-            { type: 'LEAVE', count: toNumber(row.leaveDaysThisMonth) },
-            {
-              type: 'SITE_ASSIGNMENT',
-              count: (row.siteDaysThisMonth ?? []).reduce(
-                (sum, entry) => sum + toNumber(entry.days),
-                0,
-              ),
-            },
-            {
-              type: 'WORK_FROM_HOME',
-              count: toNumber(row.workFromHomeDaysThisMonth),
-            },
-            {
-              type: 'FIELD_MOVEMENT',
-              count: toNumber(row.approvedFieldMovementCount),
-            },
-          ];
-          const shown = badges.filter((badge) => badge.count > 0);
-          if (shown.length === 0) {
-            return <span className="erp-att-dash">-</span>;
-          }
-          return (
-            <div className="erp-att-rec-badges">
-              {shown.map((badge) => {
-                const label = t(
-                  `pages.hr.attendance.review.record.types.${badge.type}`,
-                );
-                return (
-                  <Tooltip
-                    key={badge.type}
-                    title={`${label}: ${formatNumber(badge.count)}`}
-                  >
-                    <span
-                      className="erp-att-rec-badge"
-                      aria-label={`${label}: ${formatNumber(badge.count)}`}
-                    >
-                      <ReviewRecordTypeIcon type={badge.type} />
-                      {formatNumber(badge.count)}
-                    </span>
-                  </Tooltip>
-                );
-              })}
-            </div>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.columns.scheduleCoverage'),
-        key: 'scheduleCoverage',
-        width: 180,
-        render: (_: unknown, row: AttendanceRecord) => {
-          if (row.matchMethod === 'COVERED') {
-            return (
-              <Tag color="blue" className="m-0 rounded-full">
-                {t('pages.hr.attendance.importModal.matchMethodCovered')}
-              </Tag>
-            );
-          }
-          const siteDays = row.siteDaysThisMonth ?? [];
-          const wfhDays = row.workFromHomeDaysThisMonth ?? 0;
-          if (siteDays.length === 0 && wfhDays === 0) {
-            return <span className="erp-att-dash">-</span>;
-          }
-          return (
-            <div className="flex flex-col gap-0.5 text-[12px]">
-              {siteDays.map((entry) => (
-                <Tag key={entry.siteName} className="m-0 w-fit">
-                  {entry.siteName}: {entry.days}d
-                </Tag>
-              ))}
-              {wfhDays > 0 ? (
-                <Tag color="geekblue" className="m-0 w-fit">
-                  WFH: {wfhDays}d
-                </Tag>
-              ) : null}
-            </div>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.columns.lateDays'),
-        key: 'lateDays',
-        width: 100,
-        align: 'right',
-        render: (_: unknown, row: AttendanceRecord) => {
-          const value = row.lateDays;
-          return (
-            <span
-              className={
-                value > 0 ? 'erp-att-num erp-att-num--warn' : 'erp-att-dash'
-              }
-            >
-              {value > 0 ? value : '-'}
-            </span>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.review.columns.earlyDeparture'),
-        key: 'earlyDeparture',
-        width: 140,
-        align: 'right',
-        render: (_: unknown, row: AttendanceRecord) => {
-          const count = toNumber(row.earlyDepartureCount);
-          const would = toNumber(row.earlyDepartureWouldDeductDays);
-          const deducted = toNumber(row.earlyDepartureDeductedDays);
-          if (count === 0 && would === 0 && deducted === 0) {
-            return <span className="erp-att-dash">-</span>;
-          }
-          return (
-            <div className="flex flex-col items-end gap-0.5 text-[12px]">
-              <span className="erp-att-num">{count}</span>
-              {would > 0 ? (
-                <span className="erp-att-stat-hint text-amber-700">
-                  {t('pages.hr.attendance.review.wouldDeduct', {
-                    days: formatNumber(would),
-                  })}
-                </span>
-              ) : null}
-              {deducted > 0 ? (
-                <span className="erp-att-stat-hint text-red-700">
-                  {t('pages.hr.attendance.review.deducted', {
-                    days: formatNumber(deducted),
-                  })}
-                </span>
-              ) : null}
-            </div>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.review.columns.forgotToClock'),
-        key: 'forgotToClock',
-        width: 120,
-        align: 'right',
-        render: (_: unknown, row: AttendanceRecord) => {
-          const value = toNumber(row.forgotToClockCount);
-          const threshold =
-            row.forgotToClockFlagThreshold ?? 3;
-          if (value === 0) {
-            return <span className="erp-att-dash">-</span>;
-          }
-          return (
-            <Tag
-              color={value >= threshold ? 'error' : 'default'}
-              className="m-0 rounded-full"
-            >
-              {value}
-              {value >= threshold
-                ? ` ≥ ${threshold}`
-                : ''}
-            </Tag>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.review.firstTierPendingColumn'),
-        key: 'firstTierPendingDays',
-        width: 168,
-        align: 'right',
-        render: (_: unknown, row: AttendanceRecord) => {
-          const days = toNumber(row.firstTierPendingDays);
-          if (days === 0) {
-            return <span className="erp-att-dash">0</span>;
-          }
-          return (
-            <span className="text-[12px] tabular-nums text-amber-800">
-              {formatNumber(days)}
-            </span>
-          );
+          return <span className="erp-att-num">{formatNumber(leave)}</span>;
         },
       },
       {
         title: t('pages.hr.attendance.review.columns.flaggedDays'),
         key: 'flaggedDays',
-        width: 160,
+        width: 220,
         render: (_: unknown, row: AttendanceRecord) => {
           const flagged = toNumber(row.flaggedDays);
           const resolved = toNumber(row.resolvedDays);
+          const pendingFinal = toNumber(row.firstTierPendingDays);
+          const tags: React.ReactNode[] = [];
           if (flagged === 0) {
-            return (
-              <Tag color="success" className="rounded-full">
-                ✓ No flags
-              </Tag>
+            tags.push(
+              <Tag key="none" color="success" className="m-0 rounded-full">
+                {t('pages.hr.attendance.review.flags.none')}
+              </Tag>,
+            );
+          } else if (resolved >= flagged) {
+            tags.push(
+              <Tag key="resolved" color="success" className="m-0 rounded-full">
+                {t('pages.hr.attendance.review.flags.allResolved')}
+              </Tag>,
+            );
+          } else {
+            tags.push(
+              <Tag key="flagged" color="warning" className="m-0 rounded-full">
+                <WarningOutlined /> {formatNumber(flagged)}
+              </Tag>,
+            );
+            if (resolved > 0) {
+              tags.push(
+                <span key="resolvedCount" className="erp-att-stat-hint">
+                  {t('pages.hr.attendance.review.flags.resolved', {
+                    count: resolved,
+                  })}
+                </span>,
+              );
+            }
+          }
+          if (pendingFinal > 0) {
+            tags.push(
+              <Tag key="pendingFinal" color="gold" className="m-0 rounded-full">
+                {t('pages.hr.attendance.review.flags.pendingFinal', {
+                  days: formatNumber(pendingFinal),
+                })}
+              </Tag>,
             );
           }
-          if (resolved === flagged) {
-            return (
-              <Tag color="success" className="rounded-full">
-                ✓ All resolved
-              </Tag>
-            );
+          return <div className="erp-att-flag-cell">{tags}</div>;
+        },
+      },
+      {
+        title: t('pages.hr.attendance.columns.scheduleCoverage'),
+        key: 'scheduleCoverage',
+        width: 200,
+        render: (_: unknown, row: AttendanceRecord) => {
+          const siteDays = row.siteDaysThisMonth ?? [];
+          const wfhDays = toNumber(row.workFromHomeDaysThisMonth);
+          const covered = row.matchMethod === 'COVERED';
+          if (!covered && siteDays.length === 0 && wfhDays === 0) {
+            return <span className="erp-att-dash">-</span>;
           }
           return (
-            <div className="flex items-center gap-2">
-              <Tag color="warning" className="m-0 rounded-full">
-                ⚠ {flagged}
-              </Tag>
-              {resolved > 0 ? (
-                <span className="erp-att-stat-hint">{resolved} resolved</span>
+            <div className="erp-att-coverage-cell">
+              {covered ? (
+                <span>
+                  {t('pages.hr.attendance.importModal.matchMethodCovered')}
+                </span>
+              ) : null}
+              {siteDays.map((entry) => (
+                <span key={entry.siteName}>
+                  {entry.siteName}: {formatNumber(entry.days)}d
+                </span>
+              ))}
+              {wfhDays > 0 ? (
+                <span>
+                  {t('pages.hr.attendance.review.record.types.WORK_FROM_HOME')}:{' '}
+                  {formatNumber(wfhDays)}d
+                </span>
               ) : null}
             </div>
           );
         },
-      },
-      {
+      },      {
         title: t('common.actions'),
         key: 'actions',
         width: isMdUp ? 72 : 80,
@@ -690,6 +541,14 @@ export default function AttendanceReviewPageContent({
     (sum, column) => sum + (typeof column.width === 'number' ? column.width : 0),
     0,
   );
+
+  /** Attention-bar shortcut: show only the matching rows and scroll to the table. */
+  function applyQuickFilter(key: QuickFilterKey): void {
+    setFlagFilter([key]);
+    document
+      .getElementById(REVIEW_TABLE_ID)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   function handleRecordsChanged(info: { payrollWarning: boolean }): void {
     setSelectedKeys([]);
@@ -815,6 +674,11 @@ export default function AttendanceReviewPageContent({
     );
   }
 
+  const unresolvedFlagged = Math.max(
+    0,
+    summary.totalFlagged - summary.totalResolved,
+  );
+
   const reviewStats = [
     {
       key: 'employees',
@@ -826,44 +690,83 @@ export default function AttendanceReviewPageContent({
       icon: <TeamOutlined />,
     },
     {
-      key: 'withFlags',
-      label: t('pages.hr.attendance.review.stats.employeesWithFlags'),
-      hint: t('pages.hr.attendance.review.stats.employeesWithFlagsHint'),
-      value: `${summary.employeesWithFlags}`,
-      suffix: `/ ${summary.totalEmployees}`,
-      chipBg: '#FAEEDA',
-      chipFg: '#BA7517',
-      icon: <WarningOutlined />,
+      key: 'absent',
+      label: t('pages.hr.attendance.review.stats.absentDays'),
+      hint: t('pages.hr.attendance.review.stats.absentDaysHint'),
+      value: formatNumber(summary.totalAbsent),
+      chipBg: '#FCEBEB',
+      chipFg: '#A32D2D',
+      icon: <CalendarOutlined />,
     },
     {
       key: 'flagged',
-      label: t('pages.hr.attendance.review.stats.totalFlagged'),
-      hint: t('pages.hr.attendance.review.stats.totalFlaggedHint'),
+      label: t('pages.hr.attendance.review.stats.flaggedDays'),
+      hint: t('pages.hr.attendance.review.stats.flaggedDaysHint'),
       value: String(summary.totalFlagged),
       chipBg: '#FAEEDA',
       chipFg: '#BA7517',
       icon: <WarningOutlined />,
     },
     {
-      key: 'resolved',
-      label: t('pages.hr.attendance.review.stats.resolved'),
-      hint: t('pages.hr.attendance.review.stats.resolvedHint'),
-      value: String(summary.totalResolved),
-      suffix: `/ ${summary.totalFlagged}`,
+      key: 'pendingFinal',
+      label: t('pages.hr.attendance.review.stats.pendingFinal'),
+      hint: t('pages.hr.attendance.review.stats.pendingFinalHint'),
+      value: formatNumber(firstTierPendingTotal),
       chipBg: accent.light,
       chipFg: accent.primary,
-      icon: <CheckCircleOutlined />,
-    },
-    {
-      key: 'leave',
-      label: t('pages.hr.attendance.review.stats.onLeave'),
-      hint: t('pages.hr.attendance.review.stats.onLeaveHint'),
-      value: formatNumber(summary.totalLeaveDays),
-      chipBg: '#EAF3DE',
-      chipFg: '#639922',
-      icon: <CalendarOutlined />,
+      icon: <ClockCircleOutlined />,
     },
   ];
+
+  const attentionItems: AttendanceAttentionItem[] = [];
+  if (unresolvedFlagged > 0) {
+    attentionItems.push({
+      key: 'flagged',
+      label: t('pages.hr.attendance.review.attention.flagged', {
+        count: formatNumber(unresolvedFlagged),
+      }),
+      onSelect: () => applyQuickFilter('flagged'),
+    });
+  }
+  if (firstTierPendingTotal > 0) {
+    attentionItems.push({
+      key: 'pendingFinal',
+      label: t('pages.hr.attendance.review.attention.pendingFinal', {
+        days: formatNumber(firstTierPendingTotal),
+      }),
+      onSelect: () => applyQuickFilter('pendingFinal'),
+    });
+  }
+  if (approval?.attendanceRecalcStale) {
+    attentionItems.push({
+      key: 'recalcStale',
+      label: t('pages.hr.attendance.review.banner.recalcStale'),
+      onSelect:
+        approval.status === 'APPROVED' && canEditAttendance
+          ? () => setUnlockOpen(true)
+          : undefined,
+    });
+  }
+  if (recalcRunning) {
+    attentionItems.push({
+      key: 'recalcRunning',
+      label: t('pages.hr.policySettings.recalcBannerRunning', {
+        completed: recalcRunning.completedMonths,
+        total: recalcRunning.totalMonths,
+        locked: recalcRunning.lockedMonths,
+        error: '',
+      }),
+    });
+  }
+
+  const loadError =
+    listQuery.isError || approvalQuery.isError
+      ? listQuery.error instanceof ApiRequestError
+        ? listQuery.error.message
+        : approvalQuery.error instanceof ApiRequestError
+          ? approvalQuery.error.message
+          : t('pages.hr.attendance.loadFailed')
+      : null;
 
   return (
     <div className="erp-pro-list-page erp-users-page erp-employees-v2 erp-attendance-page erp-attendance-review-page erp-attendance-v2">
@@ -897,6 +800,9 @@ export default function AttendanceReviewPageContent({
                 count: String(totalRows),
               })}
             </p>
+            {detailLine ? (
+              <p className="erp-att-review-meta break-words">{detailLine}</p>
+            ) : null}
           </div>
           <div className="erp-att-review-actions w-full md:w-auto">
             <Space.Compact
@@ -936,80 +842,7 @@ export default function AttendanceReviewPageContent({
           </div>
         </div>
 
-        {listQuery.isError || approvalQuery.isError ? (
-          <Alert
-            type="error"
-            showIcon
-            title={
-              listQuery.error instanceof ApiRequestError
-                ? listQuery.error.message
-                : approvalQuery.error instanceof ApiRequestError
-                  ? approvalQuery.error.message
-                  : t('pages.hr.attendance.loadFailed')
-            }
-          />
-        ) : null}
-
-        {!approval && !approvalQuery.isLoading ? (
-          <Alert
-            type="warning"
-            showIcon
-            title={t('pages.hr.attendance.review.noApproval')}
-          />
-        ) : null}
-
-        {banner ? (
-          <Alert
-            type={banner.type}
-            showIcon
-            icon={banner.icon}
-            title={banner.message}
-          />
-        ) : null}
-
-        <AttendanceRecalcBanner />
-
-        {approval?.attendanceRecalcStale ? (
-          <Alert
-            type="warning"
-            showIcon
-            icon={<WarningOutlined />}
-            title={t('pages.hr.attendance.review.banner.recalcStale')}
-          />
-        ) : null}
-
-        {approval?.status === 'APPROVED' && canEditAttendance ? (
-          <Alert
-            type="info"
-            showIcon
-            title={t('pages.hr.attendance.review.record.monthLocked')}
-            action={
-              <Button
-                size="small"
-                icon={<UnlockOutlined />}
-                onClick={() => setUnlockOpen(true)}
-              >
-                {t('pages.hr.attendance.review.unlockMonth')}
-              </Button>
-            }
-          />
-        ) : null}
-
-        {payrollAttention ? (
-          <Alert
-            type="warning"
-            showIcon
-            closable
-            icon={<WarningOutlined />}
-            title={t('pages.hr.attendance.review.record.payrollWarningTitle')}
-            description={t('pages.hr.attendance.review.record.payrollWarning')}
-            onClose={() => setPayrollAttention(false)}
-          />
-        ) : null}
-      </section>
-
-      <section className="erp-employees-hero erp-employees-hero--stats">
-        <div className="erp-users-stat-bar erp-employees-hero-stats">
+        <div className="erp-users-stat-bar erp-att-review-hero-stats">
           {reviewStats.map((stat) => (
             <div
               key={stat.key}
@@ -1023,14 +856,7 @@ export default function AttendanceReviewPageContent({
               </span>
               <div className="min-w-0 flex-1 text-left">
                 <p className="erp-users-stat-label">{stat.label}</p>
-                <p className="erp-users-stat-value">
-                  {stat.value}
-                  {stat.suffix ? (
-                    <span className="erp-att-stat-hint ml-1 text-sm font-normal">
-                      {stat.suffix}
-                    </span>
-                  ) : null}
-                </p>
+                <p className="erp-users-stat-value">{stat.value}</p>
                 <p className="erp-att-stat-hint">{stat.hint}</p>
               </div>
             </div>
@@ -1038,7 +864,45 @@ export default function AttendanceReviewPageContent({
         </div>
       </section>
 
-      <div className="erp-pro-card erp-employees-list-card">
+      {loadError ? <ErpNotice tone="error" title={loadError} /> : null}
+
+      {!approval && !approvalQuery.isLoading ? (
+        <ErpNotice
+          tone="warning"
+          title={t('pages.hr.attendance.review.noApproval')}
+        />
+      ) : null}
+
+      <AttendanceAttentionBar
+        items={attentionItems}
+        label={t('pages.hr.attendance.review.attention.label')}
+        dismissLabel={t('pages.hr.attendance.review.attention.dismiss')}
+      />
+
+      <AttendanceRecalcBanner hideRunning />
+
+      {approval?.status === 'APPROVED' && canEditAttendance ? (
+        <ErpNotice
+          tone="info"
+          title={t('pages.hr.attendance.review.record.monthLocked')}
+        />
+      ) : null}
+
+      {payrollAttention ? (
+        <ErpNotice
+          tone="warning"
+          title={t('pages.hr.attendance.review.record.payrollWarningTitle')}
+          description={t('pages.hr.attendance.review.record.payrollWarning')}
+          closable
+          closeLabel={t('pages.hr.attendance.review.attention.dismiss')}
+          onClose={() => setPayrollAttention(false)}
+        />
+      ) : null}
+
+      <div
+        id={REVIEW_TABLE_ID}
+        className="erp-pro-card erp-employees-list-card erp-att-review-card"
+      >
         <div className="erp-pro-card-toolbar erp-users-toolbar">
           <div className="erp-users-toolbar-title flex min-w-0 items-center gap-2.5">
             <h3 className="erp-pro-card-toolbar-title">
@@ -1048,24 +912,6 @@ export default function AttendanceReviewPageContent({
               {visibleRecords.length.toLocaleString()}
             </span>
           </div>
-          {canAddRecords && selectedEmployees.length > 0 ? (
-            <div className="erp-att-record-toolbar" role="toolbar">
-              <span className="erp-att-record-toolbar-count">
-                {t('pages.hr.attendance.review.record.selectedCount', {
-                  count: selectedEmployees.length,
-                })}
-              </span>
-              <Dropdown trigger={['click']} menu={addRecordMenu}>
-                <Button icon={<PlusOutlined />}>
-                  {t('pages.hr.attendance.review.record.addRecordForSelected')}
-                  <DownOutlined className="!text-[10px]" />
-                </Button>
-              </Dropdown>
-              <Button type="text" onClick={() => setSelectedKeys([])}>
-                {t('pages.hr.attendance.review.record.clearSelection')}
-              </Button>
-            </div>
-          ) : null}
         </div>
 
         <div className="erp-users-filter-bar">
@@ -1101,10 +947,11 @@ export default function AttendanceReviewPageContent({
           />
           <Checkbox.Group
             className="erp-att-filter-checks"
+            aria-label={t(
+              'pages.hr.attendance.review.record.filters.quickFilters',
+            )}
             value={flagFilter}
-            onChange={(values) =>
-              setFlagFilter(values as Array<'absences' | 'flagged'>)
-            }
+            onChange={(values) => setFlagFilter(values as QuickFilterKey[])}
             options={[
               {
                 value: 'absences',
@@ -1116,6 +963,12 @@ export default function AttendanceReviewPageContent({
                 value: 'flagged',
                 label: t(
                   'pages.hr.attendance.review.record.filters.hasFlagged',
+                ),
+              },
+              {
+                value: 'pendingFinal',
+                label: t(
+                  'pages.hr.attendance.review.record.filters.pendingFinal',
                 ),
               },
             ]}
@@ -1133,21 +986,6 @@ export default function AttendanceReviewPageContent({
               {t('pages.hr.attendance.review.record.filters.clear')}
             </Button>
           ) : null}
-        </div>
-
-        <div
-          className="erp-att-rec-legend"
-          aria-label={t('pages.hr.attendance.review.record.legend')}
-        >
-          <span className="erp-att-rec-legend-title">
-            {t('pages.hr.attendance.review.record.legend')}
-          </span>
-          {REVIEW_RECORD_TYPES.map((type) => (
-            <span key={type} className="erp-att-rec-legend-item">
-              <ReviewRecordTypeIcon type={type} />
-              {t(`pages.hr.attendance.review.record.types.${type}`)}
-            </span>
-          ))}
         </div>
 
         <div className="erp-pro-table-card-body">
@@ -1186,8 +1024,41 @@ export default function AttendanceReviewPageContent({
             }}
           />
         </div>
-      </div>
 
+        {canAddRecords && selectedEmployees.length > 0 ? (
+          <div
+            className="erp-att-selection-bar"
+            role="toolbar"
+            aria-label={t('pages.hr.attendance.review.selectionBar')}
+          >
+            <span
+              className="erp-att-record-toolbar-count"
+              role="status"
+              aria-live="polite"
+            >
+              {t('pages.hr.attendance.review.record.selectedCount', {
+                count: selectedEmployees.length,
+              })}
+            </span>
+            <div className="erp-att-selection-bar-actions">
+              <Button type="text" onClick={() => setSelectedKeys([])}>
+                {t('pages.hr.attendance.review.record.clearSelection')}
+              </Button>
+              <Dropdown
+                trigger={['click']}
+                placement="topRight"
+                rootClassName="erp-row-actions-menu"
+                menu={addRecordMenu}
+              >
+                <Button type="primary" icon={<PlusOutlined />}>
+                  {t('pages.hr.attendance.review.record.addRecordForSelected')}
+                  <DownOutlined className="!text-[10px]" />
+                </Button>
+              </Dropdown>
+            </div>
+          </div>
+        ) : null}
+      </div>
       {pendingMissing.length > 0 || unmatchedRows.length > 0 ? (
         <div className="erp-pro-card mt-4">
           <div className="erp-pro-card-toolbar">
@@ -1407,6 +1278,8 @@ export default function AttendanceReviewPageContent({
         monthOpen={monthOpen}
         approvalStatus={approval?.status}
         onRecordsChanged={handleRecordsChanged}
+        employeeIds={visibleEmployeeIds}
+        onEmployeeChange={setDrawerEmployeeId}
         onClose={() => setDrawerEmployeeId(undefined)}
       />
 

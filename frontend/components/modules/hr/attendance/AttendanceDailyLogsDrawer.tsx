@@ -9,8 +9,10 @@ import {
   Avatar,
   Button,
   Checkbox,
+  Collapse,
   Drawer,
   Dropdown,
+  Empty,
   Form,
   Input,
   Modal,
@@ -20,14 +22,23 @@ import {
   Tooltip,
 } from 'antd';
 import type { MenuProps } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
 import {
   DeleteOutlined,
   DownOutlined,
   EditOutlined,
+  EyeOutlined,
+  LeftOutlined,
+  MoreOutlined,
   PlusOutlined,
+  RightOutlined,
 } from '@ant-design/icons';
-import { CheckCircle2, LogIn, LogOut, TimerOff } from 'lucide-react';
+import {
+  CheckCircle2,
+  LogIn,
+  LogOut,
+  Pencil,
+  TimerOff,
+} from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import AttendanceReviewRecordModal from '@/components/modules/hr/attendance/AttendanceReviewRecordModal';
 import FirstTierCoverageBadge from '@/components/modules/hr/attendance/FirstTierCoverageBadge';
@@ -36,7 +47,6 @@ import {
   ReviewRecordTypeIcon,
   toDateKey,
 } from '@/components/modules/hr/attendance/attendance-review-record-meta';
-import DataTable from '@/components/ui/DataTable/DataTable';
 import { useEpcTranslation } from '@/hooks/use-epc-translation';
 import { ApiRequestError, toApiRequestError } from '@/lib/api/errors';
 import type {
@@ -46,10 +56,7 @@ import type {
   AttendanceReviewCoverageItem,
   AttendanceReviewRecordType,
 } from '@/lib/api/attendance.types';
-import {
-  DRAWER_WIDTH_SUBMITTAL,
-  detailDrawerStyles,
-} from '@/lib/theme/layout';
+import { detailDrawerStyles } from '@/lib/theme/layout';
 import {
   useCorrectAttendanceDailyLog,
   useEmployeeAttendanceDailyLogs,
@@ -59,6 +66,10 @@ import { formatUserName } from '@/lib/utils/user-display';
 
 const REASON_MIN_LENGTH = 5;
 const RECORD_PREFIX = 'pages.hr.attendance.review.record';
+const DRAWER_PREFIX = 'pages.hr.attendance.dailyDrawer';
+/** Wide enough for one day row without horizontal scroll (phones go full width via CSS). */
+/** Wide enough for date · status · clocks · flags · deduction · records without header clash. */
+const DAILY_DRAWER_WIDTH = 980;
 
 export interface AttendanceDailyLogsDrawerProps {
   employeeId: string | undefined;
@@ -72,6 +83,13 @@ export interface AttendanceDailyLogsDrawerProps {
   monthOpen: boolean;
   /** Approval status, used for the "unlock the month" message. */
   approvalStatus?: AttendanceMonthStatus;
+  /**
+   * Ordered employee ids of the list the drawer was opened from. Together with
+   * `onEmployeeChange` it enables the previous / next employee arrows.
+   */
+  employeeIds?: string[];
+  /** Called with the neighbouring employee id when an arrow is used. */
+  onEmployeeChange?: (employeeId: string) => void;
   /** Called after a record was added, edited or removed. */
   onRecordsChanged?: (info: { payrollWarning: boolean }) => void;
   onClose: () => void;
@@ -135,39 +153,62 @@ const NO_PUNCH_EXPECTED = new Set<DayStatus>([
   'ENROLMENT_GRACE',
 ]);
 
+/** Statuses rendered muted: nobody is expected to work. */
+const MUTED_STATUSES = new Set<DayStatus>([
+  'SUNDAY',
+  'DAY_OFF',
+  'HOLIDAY',
+  'NOT_EMPLOYED',
+  'INACTIVE',
+]);
+
 const FLAG_CONFIG: Record<
   DayFlag,
   { labelKey: string; className: string; icon: React.ReactNode }
 > = {
   MISSING_CLOCK_IN: {
-    labelKey: 'pages.hr.attendance.dailyDrawer.flagMissingClockIn',
+    labelKey: `${DRAWER_PREFIX}.flagMissingClockIn`,
     className: 'bg-red-50 text-red-700 ring-red-200',
     icon: <LogIn size={12} strokeWidth={2.25} />,
   },
   MISSING_CLOCK_OUT: {
-    labelKey: 'pages.hr.attendance.dailyDrawer.flagMissingClockOut',
+    labelKey: `${DRAWER_PREFIX}.flagMissingClockOut`,
     className: 'bg-amber-50 text-amber-800 ring-amber-200',
     icon: <LogOut size={12} strokeWidth={2.25} />,
   },
   EARLY_LEAVE: {
-    labelKey: 'pages.hr.attendance.dailyDrawer.flagEarlyLeave',
+    labelKey: `${DRAWER_PREFIX}.flagEarlyLeave`,
     className: 'bg-orange-50 text-orange-800 ring-orange-200',
     icon: <TimerOff size={12} strokeWidth={2.25} />,
   },
   ON_LEAVE_BUT_SCANNED: {
-    labelKey: 'pages.hr.attendance.dailyDrawer.flagOnLeaveButScanned',
+    labelKey: `${DRAWER_PREFIX}.flagOnLeaveButScanned`,
     className: 'bg-violet-50 text-violet-800 ring-violet-200',
     icon: <LogIn size={12} strokeWidth={2.25} />,
   },
   SCAN_AFTER_SEPARATION: {
-    labelKey: 'pages.hr.attendance.dailyDrawer.flagScanAfterSeparation',
+    labelKey: `${DRAWER_PREFIX}.flagScanAfterSeparation`,
     className: 'bg-slate-100 text-slate-700 ring-slate-300',
     icon: <LogIn size={12} strokeWidth={2.25} />,
   },
 };
 
-const CARD_SHADOW =
-  'shadow-[0_1px_2px_rgba(16,24,40,0.04),0_4px_16px_rgba(16,24,40,0.06)]';
+const FLAG_KEYS = Object.keys(FLAG_CONFIG) as DayFlag[];
+
+/** One entry per distinct status label (SUNDAY and DAY_OFF share a label). */
+const LEGEND_STATUSES: Array<{ status: DayStatus; color: string; labelKey: string }> =
+  (() => {
+    const seen = new Set<string>();
+    const entries: Array<{ status: DayStatus; color: string; labelKey: string }> = [];
+    for (const status of Object.keys(STATUS_CONFIG) as DayStatus[]) {
+      const config = STATUS_CONFIG[status];
+      if (!seen.has(config.labelKey)) {
+        seen.add(config.labelKey);
+        entries.push({ status, color: config.color, labelKey: config.labelKey });
+      }
+    }
+    return entries;
+  })();
 
 function initialsOf(firstName: string, lastName: string): string {
   const a = firstName.trim().charAt(0);
@@ -229,15 +270,14 @@ function resolveDayFlags(
   return flags;
 }
 
-function rowClassName(log: AttendanceDailyLog): string {
-  if (log.isHoliday) {
-    return 'erp-attendance-row-holiday';
+/** Weekend / holiday / day-off days are rendered muted; absences get a quiet edge. */
+function rowToneClass(log: AttendanceDailyLog): string {
+  const status = resolveDayStatus(log);
+  if (log.isHoliday || log.isWeekend || MUTED_STATUSES.has(status)) {
+    return 'erp-att-day--muted';
   }
-  if (log.isWeekend) {
-    return 'erp-attendance-row-weekend';
-  }
-  if (resolveDayStatus(log) === 'ABSENT') {
-    return 'erp-attendance-row-absent';
+  if (status === 'ABSENT') {
+    return 'erp-att-day--absent';
   }
   return '';
 }
@@ -269,6 +309,10 @@ function formatTimeValue(value: Dayjs | null | undefined): string | undefined {
   return value.format('HH:mm');
 }
 
+/**
+ * Effective clock time. A corrected time carries a small pencil marker whose
+ * tooltip shows the original scan.
+ */
 function ClockCell({
   original,
   corrected,
@@ -277,104 +321,83 @@ function ClockCell({
   corrected: string | null | undefined;
 }): React.ReactNode {
   const { t } = useEpcTranslation();
-  if (corrected) {
-    return (
-      <div className="flex flex-col leading-tight">
-        <span className="font-mono text-[13px] font-semibold text-emerald-700 tabular-nums">
-          {corrected}
-        </span>
-        {original ? (
-          <span className="text-xs text-slate-500">
-            {t('pages.hr.attendance.dailyDrawer.correctedFrom', {
-              time: original,
-            })}
-          </span>
-        ) : null}
-      </div>
-    );
-  }
-  if (!original) {
-    return <span className="text-slate-400">-</span>;
+  const value = corrected || original;
+  if (!value) {
+    return <span className="erp-att-dash">-</span>;
   }
   return (
-    <span className="font-mono text-[13px] text-slate-900 tabular-nums">
-      {original}
+    <span className="erp-att-clock">
+      <span className={corrected ? 'erp-att-clock-value--corrected' : undefined}>
+        {value}
+      </span>
+      {corrected ? (
+        <Tooltip
+          title={
+            original
+              ? t(`${DRAWER_PREFIX}.correctedFrom`, { time: original })
+              : t(`${DRAWER_PREFIX}.correctedMarker`)
+          }
+        >
+          <span
+            tabIndex={0}
+            role="img"
+            aria-label={t(`${DRAWER_PREFIX}.correctedMarker`)}
+            className="erp-att-corrected"
+          >
+            <Pencil size={10} strokeWidth={2.5} aria-hidden />
+          </span>
+        </Tooltip>
+      ) : null}
     </span>
   );
 }
 
-function FlagPill({
+/** Icon-only flag with a tooltip carrying the label and any submitted explanation. */
+function FlagIcon({
   flag,
   resolved,
-  tooltip,
+  explanation,
 }: {
   flag: DayFlag;
   resolved: boolean;
-  tooltip: string;
+  explanation: string;
 }): React.ReactNode {
   const { t } = useEpcTranslation();
   const config = FLAG_CONFIG[flag];
   const label = t(config.labelKey);
+  const text = resolved
+    ? t(`${DRAWER_PREFIX}.flagResolved`, { flag: label })
+    : label;
   return (
-    <Tooltip title={tooltip}>
+    <Tooltip
+      title={
+        <div className="flex flex-col gap-0.5">
+          <span>{text}</span>
+          <span className="opacity-80">{explanation}</span>
+        </div>
+      }
+    >
       <span
         tabIndex={0}
-        className={`inline-flex cursor-default items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600 ${
+        role="img"
+        aria-label={`${text}. ${explanation}`}
+        className={`erp-att-flag-icon ring-1 ring-inset ${
           resolved ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : config.className
         }`}
       >
-        <span aria-hidden className="inline-flex">
-          {resolved ? <CheckCircle2 size={12} strokeWidth={2.25} /> : config.icon}
-        </span>
-        {resolved
-          ? t('pages.hr.attendance.dailyDrawer.flagResolved', { flag: label })
-          : label}
+        {resolved ? <CheckCircle2 size={12} strokeWidth={2.25} /> : config.icon}
       </span>
     </Tooltip>
   );
 }
 
-function CorrectModal({
-  log,
-  onSaved,
-}: {
-  log: AttendanceDailyLog;
-  onSaved: () => void;
-}): React.ReactNode {
-  const { t } = useEpcTranslation();
-  const [open, setOpen] = useState(false);
-
-  return (
-    <>
-      <Button
-        type="default"
-        size="small"
-        icon={<EditOutlined />}
-        className="!rounded-lg"
-        onClick={() => setOpen(true)}
-      >
-        {t('pages.hr.attendance.review.correct')}
-      </Button>
-      {open ? (
-        <CorrectModalBody
-          log={log}
-          open={open}
-          onClose={() => setOpen(false)}
-          onSaved={onSaved}
-        />
-      ) : null}
-    </>
-  );
-}
-
+/** Controlled modal for correcting the clock times of one day. */
 function CorrectModalBody({
   log,
-  open,
   onClose,
   onSaved,
 }: {
   log: AttendanceDailyLog;
-  open: boolean;
   onClose: () => void;
   onSaved: () => void;
 }): React.ReactNode {
@@ -410,25 +433,41 @@ function CorrectModalBody({
 
   return (
     <Modal
-      rootClassName="erp-att-correct-modal"
+      rootClassName="erp-att-correct-modal erp-att-form-modal"
       title={t('pages.hr.attendance.review.correctTitle')}
-      open={open}
+      open
       onCancel={onClose}
-      onOk={() => void handleSave()}
-      confirmLoading={correctMutation.isPending}
-      okText={t('pages.hr.attendance.review.saveCorrection')}
-      cancelText={t('common.cancel')}
       destroyOnHidden
       centered
-      width={420}
-      styles={{
-        body: { paddingTop: 12 },
-      }}
+      width={480}
+      footer={
+        <div className="erp-att-drawer-footer">
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button
+            type="primary"
+            loading={correctMutation.isPending}
+            onClick={() => void handleSave()}
+          >
+            {t('pages.hr.attendance.review.saveCorrection')}
+          </Button>
+        </div>
+      }
     >
+      <div className="erp-att-modal-banner">
+        <span className="erp-att-modal-banner-label">
+          {dayjs(log.date).format('dddd')}
+        </span>
+        <strong>{dayjs(log.date).format('D MMMM YYYY')}</strong>
+        <span className="erp-att-modal-banner-meta">
+          {[log.clockInLocal, log.clockOutLocal].filter(Boolean).join(' – ') ||
+            '—'}
+        </span>
+      </div>
       <Form
         form={form}
         layout="vertical"
         requiredMark={false}
+        className="erp-att-form"
         initialValues={{
           correctedClockInLocal: parseTimeValue(
             log.correctedClockInLocal ?? log.clockInLocal,
@@ -439,32 +478,34 @@ function CorrectModalBody({
           correctionNote: '',
         }}
       >
-        <Form.Item
-          name="correctedClockInLocal"
-          label={t('pages.hr.attendance.review.correctedClockIn')}
-        >
-          <TimePicker
-            className="w-full"
-            format="HH:mm"
-            needConfirm={false}
-            showNow={false}
-            placeholder="HH:mm"
-            getPopupContainer={(node) => node.parentElement ?? document.body}
-          />
-        </Form.Item>
-        <Form.Item
-          name="correctedClockOutLocal"
-          label={t('pages.hr.attendance.review.correctedClockOut')}
-        >
-          <TimePicker
-            className="w-full"
-            format="HH:mm"
-            needConfirm={false}
-            showNow={false}
-            placeholder="HH:mm"
-            getPopupContainer={(node) => node.parentElement ?? document.body}
-          />
-        </Form.Item>
+        <div className="erp-att-form-grid">
+          <Form.Item
+            name="correctedClockInLocal"
+            label={t('pages.hr.attendance.review.correctedClockIn')}
+          >
+            <TimePicker
+              className="w-full"
+              format="HH:mm"
+              needConfirm={false}
+              showNow={false}
+              placeholder="HH:mm"
+              getPopupContainer={(node) => node.parentElement ?? document.body}
+            />
+          </Form.Item>
+          <Form.Item
+            name="correctedClockOutLocal"
+            label={t('pages.hr.attendance.review.correctedClockOut')}
+          >
+            <TimePicker
+              className="w-full"
+              format="HH:mm"
+              needConfirm={false}
+              showNow={false}
+              placeholder="HH:mm"
+              getPopupContainer={(node) => node.parentElement ?? document.body}
+            />
+          </Form.Item>
+        </div>
         <Form.Item
           name="correctionNote"
           label={t('pages.hr.attendance.review.correctionNote')}
@@ -473,10 +514,13 @@ function CorrectModalBody({
               required: true,
               message: t('pages.hr.attendance.review.correctionNoteRequired'),
             },
-            { min: 10 },
+            {
+              min: 10,
+              message: t(`${DRAWER_PREFIX}.correctionNoteMin`),
+            },
           ]}
         >
-          <Input.TextArea rows={3} />
+          <Input.TextArea rows={3} placeholder={t(`${DRAWER_PREFIX}.correctionNoteMin`)} />
         </Form.Item>
       </Form>
     </Modal>
@@ -537,6 +581,8 @@ function addRecordMenu(
   };
 }
 
+const ACTIONS_MENU_ROOT = 'erp-row-actions-menu';
+
 /**
  * Type icons for the records covering a day. Review records open their
  * details; types only implied by the day status are shown read-only.
@@ -575,7 +621,12 @@ function RecordIcons({
           type: t(`${RECORD_PREFIX}.types.${type}`),
         })}
         >
-          <span className="erp-att-rec-icon-static">
+          <span
+            className="erp-att-rec-icon-static"
+            tabIndex={0}
+            role="img"
+            aria-label={t(`${RECORD_PREFIX}.types.${type}`)}
+          >
             <ReviewRecordTypeIcon type={type} />
           </span>
         </Tooltip>
@@ -677,20 +728,31 @@ function CoverageDetailModal({
 
   return (
     <Modal
-      rootClassName="erp-att-correct-modal erp-att-record-modal"
+      rootClassName="erp-att-correct-modal erp-att-form-modal erp-att-record-modal"
       title={
-        <span className="flex items-center gap-2">
-          <ReviewRecordTypeIcon type={item.type} />
-          {item.label}
+        <span className="erp-att-modal-title">
+          <span className={`erp-att-modal-type erp-att-modal-type--${item.type}`}>
+            <ReviewRecordTypeIcon type={item.type} />
+          </span>
+          <span className="erp-att-modal-title-text">
+            <span className="erp-att-modal-title-main">{item.label}</span>
+            <span className="erp-att-modal-title-sub">
+              {t(`${RECORD_PREFIX}.types.${item.type}`)}
+            </span>
+          </span>
         </span>
       }
       open
       onCancel={onClose}
       centered
-      width={480}
+      width={520}
       footer={
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button onClick={onClose}>{t('common.close')}</Button>
+        <div className="erp-att-drawer-footer">
+          {canManage && removing ? (
+            <Button onClick={() => setRemoving(false)}>{t('common.cancel')}</Button>
+          ) : (
+            <Button onClick={onClose}>{t('common.close')}</Button>
+          )}
           {canManage && !removing ? (
             <>
               <Button icon={<EditOutlined />} onClick={onEdit}>
@@ -729,7 +791,7 @@ function CoverageDetailModal({
         ))}
       </dl>
       {removing ? (
-        <div className="mt-3">
+        <div className="erp-att-modal-danger-panel">
           <label
             htmlFor="erp-att-record-remove-reason"
             className="erp-att-record-meta-label"
@@ -744,9 +806,10 @@ function CoverageDetailModal({
             placeholder={t(`${RECORD_PREFIX}.reasonPlaceholder`)}
             onChange={(event) => setReason(event.target.value)}
             status={reason.length > 0 && !reasonValid ? 'error' : undefined}
+            aria-invalid={reason.length > 0 && !reasonValid}
           />
           {reason.length > 0 && !reasonValid ? (
-            <p className="erp-att-record-hint erp-att-record-hint--warn">
+            <p className="erp-att-field-error" role="alert">
               {t(`${RECORD_PREFIX}.reasonMin`)}
             </p>
           ) : null}
@@ -754,6 +817,358 @@ function CoverageDetailModal({
       ) : null}
       {error ? <Alert type="error" showIcon className="mt-3" title={error} /> : null}
     </Modal>
+  );
+}
+
+/** Collapsible key to the status badges, flag icons and record icons. */
+function DailyLegend(): React.ReactNode {
+  const { t } = useEpcTranslation();
+  return (
+    <Collapse
+      size="small"
+      className="erp-att-dd-legend"
+      items={[
+        {
+          key: 'legend',
+          label: t(`${DRAWER_PREFIX}.legendTitle`),
+          children: (
+            <div className="erp-att-dd-legend-body">
+              <section>
+                <h4>{t(`${DRAWER_PREFIX}.legendStatus`)}</h4>
+                <div className="erp-att-dd-legend-items">
+                  {LEGEND_STATUSES.map((entry) => (
+                    <Tag
+                      key={entry.status}
+                      color={entry.color}
+                      className="!m-0 !rounded-full !px-2"
+                    >
+                      {t(
+                        `pages.hr.attendance.review.dayStatus.${entry.labelKey}`,
+                      )}
+                    </Tag>
+                  ))}
+                </div>
+              </section>
+              <section>
+                <h4>{t(`${DRAWER_PREFIX}.legendFlags`)}</h4>
+                <div className="erp-att-dd-legend-items">
+                  {FLAG_KEYS.map((flag) => (
+                    <span key={flag} className="erp-att-dd-legend-item">
+                      <span
+                        aria-hidden
+                        className={`erp-att-flag-icon ring-1 ring-inset ${FLAG_CONFIG[flag].className}`}
+                      >
+                        {FLAG_CONFIG[flag].icon}
+                      </span>
+                      {t(FLAG_CONFIG[flag].labelKey)}
+                    </span>
+                  ))}
+                  <span className="erp-att-dd-legend-item">
+                    <span
+                      aria-hidden
+                      className="erp-att-flag-icon bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200"
+                    >
+                      <CheckCircle2 size={12} strokeWidth={2.25} />
+                    </span>
+                    {t(`${DRAWER_PREFIX}.legendResolved`)}
+                  </span>
+                </div>
+              </section>
+              <section>
+                <h4>{t(`${DRAWER_PREFIX}.legendRecords`)}</h4>
+                <div className="erp-att-dd-legend-items">
+                  {REVIEW_RECORD_TYPES.map((type) => (
+                    <span key={type} className="erp-att-dd-legend-item">
+                      <ReviewRecordTypeIcon type={type} />
+                      {t(`${RECORD_PREFIX}.types.${type}`)}
+                    </span>
+                  ))}
+                  <span className="erp-att-dd-legend-item">
+                    <span aria-hidden className="erp-att-corrected">
+                      <Pencil size={10} strokeWidth={2.5} />
+                    </span>
+                    {t(`${DRAWER_PREFIX}.legendCorrected`)}
+                  </span>
+                </div>
+              </section>
+            </div>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+interface DayRowProps {
+  row: AttendanceDailyLog;
+  index: number;
+  selectable: boolean;
+  recordable: boolean;
+  selected: boolean;
+  coverage: AttendanceReviewCoverageItem[];
+  canCorrectRow: boolean;
+  canAddRow: boolean;
+  onToggle: (index: number, checked: boolean, shift: boolean) => void;
+  onCorrect: (log: AttendanceDailyLog) => void;
+  onAdd: (type: AttendanceReviewRecordType, log: AttendanceDailyLog) => void;
+  onOpenRecord: (item: AttendanceReviewCoverageItem) => void;
+}
+
+/** One compact day row: date, status, clock in / out, flags, deduction, records, actions. */
+function DayRow({
+  row,
+  index,
+  selectable,
+  recordable,
+  selected,
+  coverage,
+  canCorrectRow,
+  canAddRow,
+  onToggle,
+  onCorrect,
+  onAdd,
+  onOpenRecord,
+}: DayRowProps): React.ReactNode {
+  const { t } = useEpcTranslation();
+  const d = dayjs(row.date);
+  const status = resolveDayStatus(row);
+  const config = STATUS_CONFIG[status];
+  const clockInEffective = row.correctedClockInLocal ?? row.clockInLocal;
+  const deduction = row.dayDeduction ?? 0;
+  const flags = resolveDayFlags(row);
+  const dateLabel = d.format('D MMM');
+
+  const explanationEntry = row.fieldMovementEntries?.find(
+    (entry) =>
+      entry.log?.status === 'SUBMITTED' ||
+      entry.log?.status === 'IN_REVIEW' ||
+      entry.log?.status === 'APPROVED',
+  );
+  const explanation = explanationEntry
+    ? t(`${DRAWER_PREFIX}.explained`, { reason: explanationEntry.reason })
+    : t(`${DRAWER_PREFIX}.noExplanation`);
+
+  const notes: string[] = [];
+  if (row.holidayName) {
+    notes.push(row.holidayName);
+  }
+  if (status === 'ON_SITE' && row.siteAssignmentName && clockInEffective) {
+    notes.push(row.siteAssignmentName);
+  }
+  if (status === 'HALF_ABSENT') {
+    notes.push(t(`${DRAWER_PREFIX}.noFieldMovement`));
+  }
+  if (row.earlyDepartureBand === 'PENDING_APPROVAL') {
+    notes.push(t('pages.hr.attendance.review.earlyDeparturePending'));
+  }
+  if (
+    Number(row.earlyDepartureWouldDeduct ?? 0) > 0 &&
+    Number(row.dayDeduction ?? 0) === 0
+  ) {
+    notes.push(
+      t('pages.hr.attendance.review.wouldDeduct', {
+        days: Number(row.earlyDepartureWouldDeduct),
+      }),
+    );
+  }
+  const noteText = notes.join(' · ');
+
+  const statusLabel =
+    status === 'ON_SITE' && clockInEffective
+      ? t('pages.hr.attendance.review.dayStatus.onSiteScannedIn', {
+          time: clockInEffective,
+        })
+      : status === 'ON_SITE' && row.siteAssignmentName
+        ? t('pages.hr.attendance.review.dayStatus.onSiteAt', {
+            siteName: row.siteAssignmentName,
+          })
+        : t(`pages.hr.attendance.review.dayStatus.${config.labelKey}`);
+
+  const viewItems: MenuProps['items'] =
+    coverage.length === 1
+      ? [
+          {
+            key: 'view:0',
+            icon: <EyeOutlined />,
+            label: t(`${DRAWER_PREFIX}.actionViewRecord`),
+          },
+        ]
+      : [
+          {
+            key: 'view',
+            icon: <EyeOutlined />,
+            label: t(`${DRAWER_PREFIX}.actionViewRecord`),
+            disabled: coverage.length === 0,
+            popupClassName: ACTIONS_MENU_ROOT,
+            children:
+              coverage.length > 0
+                ? coverage.map((item, itemIndex) => ({
+                    key: `view:${itemIndex}`,
+                    icon: <ReviewRecordTypeIcon type={item.type} />,
+                    label: item.label,
+                  }))
+                : undefined,
+          },
+        ];
+
+  const menu: MenuProps = {
+    items: [
+      {
+        key: 'correct',
+        icon: <EditOutlined />,
+        label: t(`${DRAWER_PREFIX}.actionCorrect`),
+        disabled: !canCorrectRow,
+      },
+      {
+        key: 'add',
+        icon: <PlusOutlined />,
+        label: t(`${RECORD_PREFIX}.addRecord`),
+        disabled: !canAddRow,
+        popupClassName: ACTIONS_MENU_ROOT,
+        children: REVIEW_RECORD_TYPES.map((type) => ({
+          key: `add:${type}`,
+          icon: <ReviewRecordTypeIcon type={type} />,
+          label: t(`${RECORD_PREFIX}.types.${type}`),
+        })),
+      },
+      { type: 'divider' },
+      ...(viewItems ?? []),
+    ],
+    onClick: ({ key }) => {
+      if (key === 'correct') {
+        onCorrect(row);
+        return;
+      }
+      if (key.startsWith('add:')) {
+        onAdd(key.slice('add:'.length) as AttendanceReviewRecordType, row);
+        return;
+      }
+      if (key.startsWith('view:')) {
+        const item = coverage[Number(key.slice('view:'.length))];
+        if (item) {
+          onOpenRecord(item);
+        }
+      }
+    },
+  };
+
+  const hasAnyAction = canCorrectRow || canAddRow || coverage.length > 0;
+
+  return (
+    <li
+      className={`erp-att-day ${rowToneClass(row)} ${selected ? 'erp-att-day--selected' : ''}`}
+    >
+      <div className="erp-att-day-cell erp-att-day-chk">
+        {selectable && recordable ? (
+          <Checkbox
+            aria-label={t(`${RECORD_PREFIX}.selectDay`, { date: dateLabel })}
+            checked={selected}
+            onChange={(event) => {
+              const native: unknown = event.nativeEvent;
+              onToggle(
+                index,
+                event.target.checked,
+                native instanceof MouseEvent && native.shiftKey,
+              );
+            }}
+          />
+        ) : null}
+      </div>
+
+      <div className="erp-att-day-cell erp-att-day-date">
+        <span className="erp-att-day-weekday">{d.format('ddd')}</span>
+        <span className="erp-att-day-daynum">{dateLabel}</span>
+      </div>
+
+      <div className="erp-att-day-cell erp-att-day-status">
+        <Tag color={config.color} className="erp-att-status-badge !m-0 !rounded-full !px-2">
+          {statusLabel}
+        </Tag>
+        {noteText ? (
+          <Tooltip title={noteText}>
+            <span className="erp-att-day-note" tabIndex={0}>
+              {noteText}
+            </span>
+          </Tooltip>
+        ) : null}
+        <FirstTierCoverageBadge log={row} />
+      </div>
+
+      <div className="erp-att-day-cell erp-att-day-in">
+        <span className="erp-att-day-mlabel">
+          {t(`${DRAWER_PREFIX}.colIn`)}
+        </span>
+        <ClockCell
+          original={row.clockInLocal}
+          corrected={row.correctedClockInLocal}
+        />
+      </div>
+
+      <div className="erp-att-day-cell erp-att-day-out">
+        <span className="erp-att-day-mlabel">
+          {t(`${DRAWER_PREFIX}.colOut`)}
+        </span>
+        <ClockCell
+          original={row.clockOutLocal}
+          corrected={row.correctedClockOutLocal}
+        />
+      </div>
+
+      <div className="erp-att-day-cell erp-att-day-flags">
+        {flags.length === 0 ? (
+          <span className="erp-att-dash">-</span>
+        ) : (
+          flags.map(({ flag, resolved }) => (
+            <FlagIcon
+              key={flag}
+              flag={flag}
+              resolved={resolved}
+              explanation={explanation}
+            />
+          ))
+        )}
+      </div>
+
+      <div className="erp-att-day-cell erp-att-day-ded">
+        <span className="erp-att-day-mlabel">
+          {t('pages.hr.attendance.daily.deduction')}
+        </span>
+        <span
+          className={`erp-att-num ${
+            deduction > 0 ? 'erp-att-num--danger' : 'erp-att-num--muted'
+          }`}
+        >
+          {deduction > 0 ? deduction : '-'}
+        </span>
+      </div>
+
+      <div className="erp-att-day-cell erp-att-day-rec">
+        <RecordIcons
+          items={coverage}
+          derived={derivedRecordTypes(row)}
+          onOpen={onOpenRecord}
+        />
+      </div>
+
+      <div className="erp-att-day-cell erp-att-day-act">
+        <Dropdown
+          trigger={['click']}
+          menu={menu}
+          disabled={!hasAnyAction}
+          placement="bottomRight"
+          rootClassName={ACTIONS_MENU_ROOT}
+        >
+          <Button
+            type="text"
+            size="small"
+            className="erp-att-day-more"
+            icon={<MoreOutlined />}
+            disabled={!hasAnyAction}
+            aria-label={t(`${DRAWER_PREFIX}.rowActions`, { date: dateLabel })}
+          />
+        </Dropdown>
+      </div>
+    </li>
   );
 }
 
@@ -768,6 +1183,8 @@ export default function AttendanceDailyLogsDrawer({
   canEditRecords,
   monthOpen,
   approvalStatus,
+  employeeIds,
+  onEmployeeChange,
   onRecordsChanged,
   onClose,
 }: AttendanceDailyLogsDrawerProps): React.ReactNode {
@@ -787,6 +1204,8 @@ export default function AttendanceDailyLogsDrawer({
   });
   const [lastChecked, setLastChecked] = useState<number | null>(null);
   const [addTarget, setAddTarget] = useState<AddTarget | null>(null);
+  const [correctTarget, setCorrectTarget] =
+    useState<AttendanceDailyLog | null>(null);
   const [detailItem, setDetailItem] =
     useState<AttendanceReviewCoverageItem | null>(null);
   const [editItem, setEditItem] =
@@ -807,43 +1226,54 @@ export default function AttendanceDailyLogsDrawer({
   const employee = query.data?.employee;
   const employeeName = employee ? formatUserName(employee) : '';
   const employeeCode = employee?.employeeId?.trim() || '-';
-  const periodLabel = t('pages.hr.attendance.dailyDrawer.period', {
+  const periodLabel = t(`${DRAWER_PREFIX}.period`, {
     month: t(`hr.months.${month}`),
     year,
   });
+
+  const navIds = employeeIds ?? [];
+  const navIndex = employeeId ? navIds.indexOf(employeeId) : -1;
+  const canNavigate =
+    Boolean(onEmployeeChange) && navIds.length > 1 && navIndex >= 0;
+
+  function goToEmployee(offset: number): void {
+    const next = navIds[navIndex + offset];
+    if (next && onEmployeeChange) {
+      onEmployeeChange(next);
+    }
+  }
+
   const absentDays = Number(query.data?.absentDays ?? 0);
   const flaggedDays = Number(query.data?.flaggedDays ?? 0);
-
-  const stats = [
+  const resolvedDays = Number(query.data?.resolvedDays ?? 0);
+  const summary = [
     {
-      key: 'scheduled',
-      label: t('pages.hr.attendance.dailyDrawer.statScheduled'),
-      value: Number(query.data?.scheduledDays ?? 0),
-      tone: 'text-slate-900',
-    },
-    {
-      key: 'present',
-      label: t('pages.hr.attendance.dailyDrawer.statPresent'),
-      value: Number(query.data?.presentDays ?? 0),
-      tone: 'text-emerald-700',
+      key: 'paid',
+      label: t(`${DRAWER_PREFIX}.statPaid`),
+      value: Number(query.data?.paidDays ?? query.data?.presentDays ?? 0),
+      tone: 'erp-att-dd-sum--ok',
+      hint: undefined as string | undefined,
     },
     {
       key: 'absent',
-      label: t('pages.hr.attendance.dailyDrawer.statAbsent'),
+      label: t(`${DRAWER_PREFIX}.statAbsent`),
       value: absentDays,
-      tone: absentDays > 0 ? 'text-red-700' : 'text-slate-900',
+      tone: absentDays > 0 ? 'erp-att-dd-sum--danger' : '',
+      hint: undefined,
     },
     {
-      key: 'flagged',
-      label: t('pages.hr.attendance.dailyDrawer.statFlagged'),
+      key: 'leave',
+      label: t(`${DRAWER_PREFIX}.statLeave`),
+      value: Number(query.data?.leaveDaysThisMonth ?? 0),
+      tone: '',
+      hint: undefined,
+    },
+    {
+      key: 'flags',
+      label: t(`${DRAWER_PREFIX}.statFlagged`),
       value: flaggedDays,
-      tone: flaggedDays > 0 ? 'text-amber-700' : 'text-slate-900',
-    },
-    {
-      key: 'resolved',
-      label: t('pages.hr.attendance.dailyDrawer.statResolved'),
-      value: Number(query.data?.resolvedDays ?? 0),
-      tone: 'text-slate-900',
+      tone: flaggedDays > 0 ? 'erp-att-dd-sum--warn' : '',
+      hint: t(`${DRAWER_PREFIX}.resolvedCount`, { count: resolvedDays }),
     },
   ];
 
@@ -894,380 +1324,266 @@ export default function AttendanceDailyLogsDrawer({
     onRecordsChanged?.(info);
   }
 
-  const columns: ColumnsType<AttendanceDailyLog> = [
-      ...(canAdd
-        ? [
-            {
-              title: (
-                <Checkbox
-                  aria-label={t(`${RECORD_PREFIX}.selectAll`)}
-                  checked={allSelected}
-                  indeterminate={selectedIds.length > 0 && !allSelected}
-                  disabled={recordableIds.length === 0}
-                  onChange={(event) => {
-                    updateSelection(event.target.checked ? recordableIds : []);
-                    setLastChecked(null);
-                  }}
+  const drawerTitle = employee ? (
+    <div className="erp-att-dd-head">
+      <Avatar
+        size={40}
+        className="shrink-0 !rounded-xl !text-sm !font-semibold"
+        style={{ background: avatarColor(employee.id) }}
+      >
+        {initialsOf(employee.firstName, employee.lastName)}
+      </Avatar>
+      <div className="erp-att-dd-head-main">
+        <div className="erp-att-dd-name">{employeeName}</div>
+        <div className="erp-att-dd-meta">
+          <span
+            className="erp-att-dd-chip"
+            title={t(`${DRAWER_PREFIX}.employeeNumber`)}
+          >
+            {employeeCode}
+          </span>
+          <span>{periodLabel}</span>
+          {canNavigate ? (
+            <span className="erp-att-dd-position">
+              {t(`${DRAWER_PREFIX}.employeePosition`, {
+                current: navIndex + 1,
+                total: navIds.length,
+              })}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  ) : (
+    t('pages.hr.attendance.review.dailyLogsTitle')
+  );
+
+  const summaryBar =
+    employee && summary.length > 0 ? (
+      <dl className="erp-att-dd-summary" aria-label={periodLabel}>
+        {summary.map((stat) => (
+          <div key={stat.key} className={`erp-att-dd-sum ${stat.tone}`}>
+            <dt>{stat.label}</dt>
+            <dd>
+              {stat.hint ? (
+                <Tooltip title={stat.hint}>
+                  <span tabIndex={0}>{stat.value}</span>
+                </Tooltip>
+              ) : (
+                stat.value
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    ) : null;
+
+  return (
+    <>
+      <Drawer
+        rootClassName="erp-att-daily-drawer erp-responsive-drawer"
+        closable
+        title={drawerTitle}
+        extra={
+          canNavigate ? (
+            <div className="erp-att-dd-nav" role="group">
+              <Tooltip title={t(`${DRAWER_PREFIX}.prevEmployee`)}>
+                <Button
+                  type="text"
+                  icon={<LeftOutlined />}
+                  disabled={navIndex <= 0}
+                  aria-label={t(`${DRAWER_PREFIX}.prevEmployee`)}
+                  onClick={() => goToEmployee(-1)}
                 />
-              ),
-              key: 'select',
-              width: 44,
-              render: (
-                _: unknown,
-                row: AttendanceDailyLog,
-                index: number,
-              ): React.ReactNode =>
-                isRecordableDay(row) ? (
-                  <Checkbox
-                    aria-label={t(`${RECORD_PREFIX}.selectDay`, {
-                      date: dayjs(row.date).format('D MMM'),
-                    })}
-                    checked={selectedIds.includes(row.id)}
-                    onChange={(event) => {
-                      const native: unknown = event.nativeEvent;
-                      toggleRow(
-                        index,
-                        event.target.checked,
-                        native instanceof MouseEvent && native.shiftKey,
-                      );
-                    }}
-                  />
-                ) : null,
-            },
-          ]
-        : []),
-      {
-        title: t('pages.hr.attendance.daily.date'),
-        key: 'date',
-        width: 84,
-        render: (_: unknown, row: AttendanceDailyLog) => {
-          const d = dayjs(row.date);
-          const muted = row.isWeekend || row.isHoliday;
-          return (
-            <div className="flex flex-col leading-tight">
-              <span
-                className={`text-xs font-medium tracking-wide uppercase ${
-                  muted ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                {d.format('ddd')}
-              </span>
-              <span
-                className={`text-[13px] font-semibold ${
-                  muted ? 'text-slate-500' : 'text-slate-900'
-                }`}
-              >
-                {d.format('D MMM')}
-              </span>
+              </Tooltip>
+              <Tooltip title={t(`${DRAWER_PREFIX}.nextEmployee`)}>
+                <Button
+                  type="text"
+                  icon={<RightOutlined />}
+                  disabled={navIndex >= navIds.length - 1}
+                  aria-label={t(`${DRAWER_PREFIX}.nextEmployee`)}
+                  onClick={() => goToEmployee(1)}
+                />
+              </Tooltip>
             </div>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.daily.status'),
-        key: 'status',
-        width: 140,
-        render: (_: unknown, row: AttendanceDailyLog) => {
-          const status = resolveDayStatus(row);
-          const config = STATUS_CONFIG[status];
-          return (
-            <div className="flex flex-col items-start gap-1">
-              <Tag color={config.color} className="!m-0 !rounded-full !px-2">
-                {status === 'ON_SITE' &&
-                (row.correctedClockInLocal ?? row.clockInLocal)
-                  ? t('pages.hr.attendance.review.dayStatus.onSiteScannedIn', {
-                      time:
-                        row.correctedClockInLocal ?? row.clockInLocal ?? '',
-                    })
-                  : status === 'ON_SITE' && row.siteAssignmentName
-                    ? t('pages.hr.attendance.review.dayStatus.onSiteAt', {
-                        siteName: row.siteAssignmentName,
-                      })
-                    : t(
-                        `pages.hr.attendance.review.dayStatus.${config.labelKey}`,
-                      )}
-              </Tag>
-              <RecordIcons
-                items={coverageByLog.get(row.id) ?? []}
-                derived={derivedRecordTypes(row)}
-                onOpen={setDetailItem}
+          ) : undefined
+        }
+        open={open}
+        onClose={onClose}
+        size={DAILY_DRAWER_WIDTH}
+        styles={{
+          body: {
+            ...detailDrawerStyles.body,
+            padding: '16px 20px 24px',
+          },
+          footer: detailDrawerStyles.footer,
+          section: detailDrawerStyles.section,
+          // Do not spread detailDrawerStyles.header — it locks height: 52.
+          // Bottom space lives on .erp-att-dd-head (inner title), not the shell.
+          header: {
+            height: 'auto',
+            minHeight: 72,
+            padding: '16px 20px',
+            marginBottom: 12,
+            overflow: 'visible',
+            alignItems: 'center',
+            borderBottom: detailDrawerStyles.header?.borderBottom,
+          },
+        }}
+        destroyOnHidden
+      >
+        {query.isLoading && !query.data ? (
+          <div className="flex justify-center p-12">
+            <Spin />
+          </div>
+        ) : (
+          <div className="erp-att-dd-body">
+            {summaryBar}
+            <DailyLegend />
+
+            {canEditRecords && !monthOpen ? (
+              <Alert
+                type="info"
+                showIcon
+                title={t(
+                  approvalStatus === 'APPROVED'
+                    ? `${RECORD_PREFIX}.monthLocked`
+                    : `${RECORD_PREFIX}.monthNotOpen`,
+                )}
               />
-              {row.holidayName ? (
-                <span className="text-xs text-slate-600">{row.holidayName}</span>
-              ) : null}
-              {status === 'ON_SITE' &&
-              row.siteAssignmentName &&
-              (row.correctedClockInLocal ?? row.clockInLocal) ? (
-                <span className="text-xs text-slate-600">
-                  {row.siteAssignmentName}
-                </span>
-              ) : null}
-              {status === 'HALF_ABSENT' ? (
-                <span className="text-xs text-slate-600">
-                  {t('pages.hr.attendance.dailyDrawer.noFieldMovement')}
-                </span>
-              ) : null}
-              {row.earlyDepartureBand === 'PENDING_APPROVAL' ? (
-                <span className="text-xs text-amber-700">
-                  {t('pages.hr.attendance.review.earlyDeparturePending')}
-                </span>
-              ) : null}
-              {Number(row.earlyDepartureWouldDeduct ?? 0) > 0 &&
-              Number(row.dayDeduction ?? 0) === 0 ? (
-                <span className="text-xs text-amber-700">
-                  {t('pages.hr.attendance.review.wouldDeduct', {
-                    days: Number(row.earlyDepartureWouldDeduct),
+            ) : null}
+
+            {canAdd && selectedIds.length > 0 ? (
+              <div className="erp-att-record-toolbar" role="toolbar">
+                <span className="erp-att-record-toolbar-count">
+                  {t(`${RECORD_PREFIX}.selectedCount`, {
+                    count: selectedIds.length,
                   })}
                 </span>
-              ) : null}
-              <FirstTierCoverageBadge log={row} />
-            </div>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.review.clockInLocal'),
-        key: 'clockIn',
-        width: 110,
-        render: (_: unknown, row: AttendanceDailyLog) => (
-          <ClockCell
-            original={row.clockInLocal}
-            corrected={row.correctedClockInLocal}
-          />
-        ),
-      },
-      {
-        title: t('pages.hr.attendance.review.clockOutLocal'),
-        key: 'clockOut',
-        width: 110,
-        render: (_: unknown, row: AttendanceDailyLog) => (
-          <ClockCell
-            original={row.clockOutLocal}
-            corrected={row.correctedClockOutLocal}
-          />
-        ),
-      },
-      {
-        title: t('pages.hr.attendance.review.columns.flag'),
-        key: 'flag',
-        width: 200,
-        render: (_: unknown, row: AttendanceDailyLog) => {
-          const flags = resolveDayFlags(row);
-          if (flags.length === 0) {
-            return <span className="text-slate-400">-</span>;
-          }
-          const explanation = row.fieldMovementEntries?.find(
-            (entry) =>
-              entry.log?.status === 'SUBMITTED' ||
-              entry.log?.status === 'IN_REVIEW' ||
-              entry.log?.status === 'APPROVED',
-          );
-          const tooltip = explanation
-            ? t('pages.hr.attendance.dailyDrawer.explained', {
-                reason: explanation.reason,
-              })
-            : t('pages.hr.attendance.dailyDrawer.noExplanation');
-          return (
-            <div className="flex flex-wrap gap-1">
-              {flags.map(({ flag, resolved }) => (
-                <FlagPill
-                  key={flag}
-                  flag={flag}
-                  resolved={resolved}
-                  tooltip={tooltip}
-                />
-              ))}
-            </div>
-          );
-        },
-      },
-      {
-        title: t('pages.hr.attendance.daily.deduction'),
-        key: 'deduction',
-        width: 108,
-        align: 'right',
-        render: (_: unknown, row: AttendanceDailyLog) => {
-          const deduction = row.dayDeduction ?? 0;
-          return (
-            <span
-              className={`text-[13px] font-semibold tabular-nums ${
-                deduction > 0 ? 'text-red-700' : 'text-slate-400'
-              }`}
-            >
-              {deduction}
-            </span>
-          );
-        },
-      },
-      {
-        title: t('common.actions'),
-        key: 'actions',
-        width: canAdd ? 210 : 100,
-        render: (_: unknown, row: AttendanceDailyLog) => {
-          const showCorrect = canCorrect && !row.isWeekend && !row.isHoliday;
-          const showAdd = canAdd && isRecordableDay(row);
-          if (!showCorrect && !showAdd) {
-            return null;
-          }
-          return (
-            <div className="flex items-center gap-1.5">
-              {showCorrect ? (
-                <CorrectModal
-                  log={row}
-                  onSaved={() => {
-                    void query.refetch();
-                  }}
-                />
-              ) : null}
-              {showAdd ? (
                 <Dropdown
                   trigger={['click']}
+                  rootClassName={ACTIONS_MENU_ROOT}
                   menu={addRecordMenu(t, (type) =>
-                    setAddTarget({ type, dates: [toDateKey(row.date)] }),
+                    setAddTarget({ type, dates: datesOfIds(selectedIds) }),
                   )}
                 >
-                  <Button
-                    size="small"
-                    className="!rounded-lg"
-                    icon={<PlusOutlined />}
-                  >
+                  <Button type="default" icon={<PlusOutlined />}>
                     {t(`${RECORD_PREFIX}.addRecord`)}
                     <DownOutlined className="!text-[10px]" />
                   </Button>
                 </Dropdown>
-              ) : null}
-            </div>
-          );
-        },
-      },
-  ];
-
-  return (
-    <>
-    <Drawer
-      rootClassName="erp-att-daily-drawer"
-      closable
-      title={
-        employee ? (
-          <div className="flex min-w-0 items-center gap-3 py-1">
-            <Avatar
-              size={40}
-              className="shrink-0 !rounded-xl !text-sm !font-semibold"
-              style={{ background: avatarColor(employee.id) }}
-            >
-              {initialsOf(employee.firstName, employee.lastName)}
-            </Avatar>
-            <div className="min-w-0">
-              <div className="truncate text-base leading-snug font-semibold text-slate-900">
-                {employeeName}
-              </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] font-normal text-slate-600">
-                <span className="rounded-md bg-slate-100 px-1.5 py-px font-mono text-xs text-slate-700">
-                  {employeeCode}
-                </span>
-                <span>{periodLabel}</span>
-              </div>
-            </div>
-          </div>
-        ) : (
-          t('pages.hr.attendance.review.dailyLogsTitle')
-        )
-      }
-      open={open}
-      onClose={onClose}
-      size={DRAWER_WIDTH_SUBMITTAL}
-      styles={{
-        ...detailDrawerStyles,
-        header: {
-          ...(detailDrawerStyles as { header?: React.CSSProperties }).header,
-          height: 'auto',
-          minHeight: 68,
-          padding: '12px 20px',
-        },
-        body: { padding: 20, background: '#f7f8fa' },
-      }}
-      destroyOnHidden
-    >
-      {query.isLoading && !query.data ? (
-        <div className="flex justify-center p-12">
-          <Spin />
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <dl className="m-0 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-            {stats.map((stat) => (
-              <div
-                key={stat.key}
-                className={`flex flex-col gap-0.5 rounded-xl bg-white px-4 py-3 ${CARD_SHADOW}`}
-              >
-                <dt className="text-xs font-medium text-slate-600">{stat.label}</dt>
-                <dd className={`m-0 text-[22px] leading-tight font-semibold tabular-nums ${stat.tone}`}>
-                  {stat.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-
-          {canEditRecords && !monthOpen ? (
-            <Alert
-              type="info"
-              showIcon
-              title={t(
-                approvalStatus === 'APPROVED'
-                  ? `${RECORD_PREFIX}.monthLocked`
-                  : `${RECORD_PREFIX}.monthNotOpen`,
-              )}
-            />
-          ) : null}
-
-          {canAdd && selectedIds.length > 0 ? (
-            <div className="erp-att-record-toolbar" role="toolbar">
-              <span className="erp-att-record-toolbar-count">
-                {t(`${RECORD_PREFIX}.selectedCount`, {
-                  count: selectedIds.length,
-                })}
-              </span>
-              <Dropdown
-                trigger={['click']}
-                menu={addRecordMenu(t, (type) =>
-                  setAddTarget({ type, dates: datesOfIds(selectedIds) }),
-                )}
-              >
-                <Button type="default" icon={<PlusOutlined />}>
-                  {t(`${RECORD_PREFIX}.addRecord`)}
-                  <DownOutlined className="!text-[10px]" />
+                <Button
+                  type="text"
+                  onClick={() => {
+                    updateSelection([]);
+                    setLastChecked(null);
+                  }}
+                >
+                  {t(`${RECORD_PREFIX}.clearSelection`)}
                 </Button>
-              </Dropdown>
-              <Button
-                type="text"
-                onClick={() => {
-                  updateSelection([]);
-                  setLastChecked(null);
-                }}
-              >
-                {t(`${RECORD_PREFIX}.clearSelection`)}
-              </Button>
-            </div>
-          ) : null}
+              </div>
+            ) : null}
 
-          <div
-            className={`overflow-hidden rounded-2xl bg-white ${CARD_SHADOW} [&_.ant-table-thead>tr>th]:!bg-slate-50 [&_.ant-table-thead>tr>th]:!text-xs [&_.ant-table-thead>tr>th]:!font-semibold [&_.ant-table-thead>tr>th]:!tracking-[0.04em] [&_.ant-table-thead>tr>th]:!text-gray-600 [&_.ant-table-thead>tr>th]:!uppercase [&_.ant-table-thead>tr>th]:!leading-snug [&_.ant-table-thead>tr>th]:!whitespace-normal [&_.ant-table-thead>tr>th]:!border-b [&_.ant-table-thead>tr>th]:!border-slate-150 [&_.ant-table-tbody>tr>td]:!py-2.5 [&_.ant-table-tbody>tr.ant-table-measure-row>td]:!border-0 [&_.ant-table-tbody>tr.ant-table-measure-row>td]:!p-0`}
-          >
-            <DataTable<AttendanceDailyLog>
-              className="erp-data-table erp-pro-table erp-users-table"
-              rowKey="id"
-              columns={columns}
-              dataSource={logs}
-              loading={query.isFetching}
-              size="small"
-              scroll={{ x: canAdd ? 920 : 760, y: 'calc(100vh - 330px)' }}
-              pagination={false}
-              rowClassName={rowClassName}
-            />
+            <div
+              className={`erp-att-dd-card ${canAdd ? 'is-selectable' : ''} ${
+                query.isFetching ? 'is-fetching' : ''
+              }`}
+              aria-busy={query.isFetching}
+            >
+              {logs.length === 0 ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} className="py-8" />
+              ) : (
+                <>
+                  {canAdd ? (
+                    <div className="erp-att-dd-selectall">
+                      <Checkbox
+                        aria-label={t(`${RECORD_PREFIX}.selectAll`)}
+                        checked={allSelected}
+                        indeterminate={selectedIds.length > 0 && !allSelected}
+                        disabled={recordableIds.length === 0}
+                        onChange={(event) => {
+                          updateSelection(
+                            event.target.checked ? recordableIds : [],
+                          );
+                          setLastChecked(null);
+                        }}
+                      >
+                        {t(`${RECORD_PREFIX}.selectAll`)}
+                      </Checkbox>
+                    </div>
+                  ) : null}
+                  {/* Column labels stay outside the scroll pane so rows cannot
+                      paint through a sticky gap above the header. */}
+                  <div className="erp-att-day erp-att-day--head" aria-hidden>
+                    <div className="erp-att-day-cell erp-att-day-chk" />
+                    <div className="erp-att-day-cell erp-att-day-date">
+                      {t('pages.hr.attendance.daily.date')}
+                    </div>
+                    <div className="erp-att-day-cell erp-att-day-status">
+                      {t('pages.hr.attendance.daily.status')}
+                    </div>
+                    <div className="erp-att-day-cell erp-att-day-in">
+                      {t(`${DRAWER_PREFIX}.colIn`)}
+                    </div>
+                    <div className="erp-att-day-cell erp-att-day-out">
+                      {t(`${DRAWER_PREFIX}.colOut`)}
+                    </div>
+                    <div className="erp-att-day-cell erp-att-day-flags">
+                      {t(`${DRAWER_PREFIX}.colFlags`)}
+                    </div>
+                    <div
+                      className="erp-att-day-cell erp-att-day-ded"
+                      title={t('pages.hr.attendance.daily.deduction')}
+                    >
+                      {t(`${DRAWER_PREFIX}.colDeduction`)}
+                    </div>
+                    <div className="erp-att-day-cell erp-att-day-rec">
+                      {t(`${DRAWER_PREFIX}.colRecords`)}
+                    </div>
+                    <div className="erp-att-day-cell erp-att-day-act" />
+                  </div>
+                  <div className="erp-att-dd-list-scroll">
+                    <ul className="erp-att-dd-list">
+                      {logs.map((row, index) => (
+                        <DayRow
+                          key={row.id}
+                          row={row}
+                          index={index}
+                          selectable={canAdd}
+                          recordable={isRecordableDay(row)}
+                          selected={selectedIds.includes(row.id)}
+                          coverage={coverageByLog.get(row.id) ?? []}
+                          canCorrectRow={
+                            canCorrect && !row.isWeekend && !row.isHoliday
+                          }
+                          canAddRow={canAdd && isRecordableDay(row)}
+                          onToggle={toggleRow}
+                          onCorrect={setCorrectTarget}
+                          onAdd={(type, log) =>
+                            setAddTarget({ type, dates: [toDateKey(log.date)] })
+                          }
+                          onOpenRecord={setDetailItem}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      )}
-    </Drawer>
+        )}
+      </Drawer>
+
+      {correctTarget ? (
+        <CorrectModalBody
+          log={correctTarget}
+          onClose={() => setCorrectTarget(null)}
+          onSaved={() => {
+            void query.refetch();
+          }}
+        />
+      ) : null}
+
       {employee && addTarget ? (
         <AttendanceReviewRecordModal
           open

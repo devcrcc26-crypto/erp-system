@@ -12,18 +12,24 @@ import {
   InputNumber,
   Select,
   Spin,
+  Tabs,
   Tag,
   Tooltip,
 } from 'antd';
 import {
   CalendarOutlined,
   CheckCircleOutlined,
+  ClockCircleOutlined,
   LockOutlined,
   ReloadOutlined,
   SearchOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
+import dayjs from 'dayjs';
 import { useRouter } from 'next/navigation';
+import AttendanceAttentionBar, {
+  type AttendanceAttentionItem,
+} from '@/components/modules/hr/attendance/AttendanceAttentionBar';
 import AttendanceAwaitingEnrolment from '@/components/modules/hr/attendance/AttendanceAwaitingEnrolment';
 import AttendanceDailyLogsDrawer from '@/components/modules/hr/attendance/AttendanceDailyLogsDrawer';
 import AttendanceImportModal from '@/components/modules/hr/attendance/AttendanceImportModal';
@@ -41,6 +47,7 @@ import type {
 import {
   useAttendanceMonthlyApproval,
   useAttendanceRecordsAll,
+  useAwaitingEnrolment,
 } from '@/lib/query/attendance';
 import { filterAttendanceRecords } from '@/lib/utils/attendance-list-filter';
 
@@ -50,6 +57,8 @@ const STATUS_COLORS: Record<AttendanceMonthStatus, string> = {
   APPROVED: 'green',
   UNLOCKED: 'gold',
 };
+
+type AttendanceTab = 'overview' | 'imports' | 'scanReview';
 
 /**
  * HR attendance list - Employees / leave v2 chrome.
@@ -75,11 +84,15 @@ export default function AttendanceListPageContent(): React.ReactNode {
   const [limit, setLimit] = useState(20);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [drawerEmployeeId, setDrawerEmployeeId] = useState<string | undefined>();
+  const [activeTab, setActiveTab] = useState<AttendanceTab>('overview');
 
   const listQuery = useAttendanceRecordsAll({ month, year }, true);
   const approvalQuery = useAttendanceMonthlyApproval(month, year, canViewHr);
+  // Same query as the awaiting-enrolment list, so the count costs no extra request.
+  const awaitingQuery = useAwaitingEnrolment(canViewHr);
   const allRows = listQuery.data ?? [];
   const approval = approvalQuery.data ?? null;
+  const awaitingCount = canViewHr ? (awaitingQuery.data?.length ?? 0) : 0;
 
   const filtered = useMemo(
     () =>
@@ -87,6 +100,12 @@ export default function AttendanceListPageContent(): React.ReactNode {
         search: appliedSearch,
       }),
     [allRows, appliedSearch],
+  );
+
+  /** Ordered ids of the filtered rows, for the drawer's previous / next arrows. */
+  const filteredEmployeeIds = useMemo(
+    () => filtered.map((row) => row.employeeId),
+    [filtered],
   );
 
   const monthOptions = useMemo(
@@ -106,6 +125,9 @@ export default function AttendanceListPageContent(): React.ReactNode {
   const hasSearch = Boolean(appliedSearch.trim());
   const hasFilters =
     hasSearch || month !== currentMonth || year !== currentYear;
+
+  const reviewPath = `/hr/attendance/review/${month}/${year}`;
+  const visibleTab: AttendanceTab = canViewHr ? activeTab : 'overview';
 
   function resetPage(): void {
     setPage(1);
@@ -185,6 +207,266 @@ export default function AttendanceListPageContent(): React.ReactNode {
     </div>
   );
 
+  // Needs-attention items: computed from data this page already loaded.
+  const attentionItems: AttendanceAttentionItem[] = [];
+  const attentionKey = 'pages.hr.attendance.attention';
+  if (canViewHr && !listQuery.isError) {
+    if (approval?.status === 'PENDING_REVIEW') {
+      attentionItems.push({
+        key: 'pendingReview',
+        label: t(`${attentionKey}.pendingReview`, { month: monthName, year }),
+        onSelect: () => router.push(reviewPath),
+      });
+    }
+    if (approval?.status === 'UNLOCKED') {
+      attentionItems.push({
+        key: 'unlocked',
+        label: t(`${attentionKey}.unlocked`, { month: monthName, year }),
+        onSelect: () => router.push(reviewPath),
+      });
+    }
+    if (approval?.attendanceRecalcStale) {
+      attentionItems.push({
+        key: 'recalcStale',
+        label: t(`${attentionKey}.recalcStale`),
+        onSelect: () => router.push(reviewPath),
+      });
+    }
+    if (!listQuery.isFetching && allRows.length === 0) {
+      attentionItems.push({
+        key: 'noImport',
+        label: t(`${attentionKey}.noImport`, { month: monthName, year }),
+        onSelect: () => setActiveTab('imports'),
+      });
+    }
+    if (awaitingCount > 0) {
+      attentionItems.push({
+        key: 'awaitingEnrolment',
+        label: t(`${attentionKey}.awaitingEnrolment`, { count: awaitingCount }),
+        onSelect: () => setActiveTab('imports'),
+      });
+    }
+  }
+  const flaggedTotal = allRows.reduce(
+    (sum, row) => sum + Number(row.flaggedDays ?? 0),
+    0,
+  );
+  if (!listQuery.isError && flaggedTotal > 0) {
+    attentionItems.push({
+      key: 'flagged',
+      label: t(`${attentionKey}.flagged`, { days: flaggedTotal.toLocaleString() }),
+      onSelect: () => setActiveTab('overview'),
+    });
+  }
+
+  const overviewContent = (
+    <div className="erp-pro-card erp-employees-list-card">
+      <div className="erp-pro-card-toolbar erp-users-toolbar">
+        <div className="erp-users-toolbar-title flex min-w-0 flex-wrap items-center gap-3">
+          <span aria-hidden className="erp-employees-card-icon">
+            <CalendarOutlined />
+          </span>
+          <h3 className="erp-pro-card-toolbar-title">{pageTitle}</h3>
+          {canViewHr && approval ? (
+            <Tag
+              className="erp-att-status-tag"
+              color={STATUS_COLORS[approval.status]}
+              icon={
+                approval.status === 'APPROVED' ? <LockOutlined /> : undefined
+              }
+            >
+              {t(`pages.hr.attendance.review.status.${approval.status}`)}
+            </Tag>
+          ) : null}
+        </div>
+        <div className="erp-users-toolbar-actions flex flex-wrap items-center gap-2">
+          <Tooltip title={t('common.refresh')}>
+            <Button
+              type="text"
+              icon={<ReloadOutlined />}
+              loading={listQuery.isFetching && !listQuery.isLoading}
+              onClick={() => void listQuery.refetch()}
+              aria-label={t('common.refresh')}
+            />
+          </Tooltip>
+        </div>
+      </div>
+
+      {canViewTeam || hasFilters ? (
+        <div className="erp-users-filter-bar">
+          {canViewTeam ? (
+            <Input
+              allowClear
+              prefix={<SearchOutlined className="erp-users-search-icon" />}
+              placeholder={t('pages.hr.attendance.filters.search')}
+              className="erp-users-search-input min-w-0"
+              value={search}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSearch(value);
+                setAppliedSearch(value.trim());
+                resetPage();
+              }}
+              onPressEnter={() => {
+                setAppliedSearch(search.trim());
+                resetPage();
+              }}
+              onClear={() => {
+                setSearch('');
+                setAppliedSearch('');
+                resetPage();
+              }}
+              aria-label={t('pages.hr.attendance.filters.search')}
+            />
+          ) : null}
+          <span className="erp-users-filter-spacer" aria-hidden />
+          {hasFilters ? (
+            <Button type="link" onClick={handleResetFilters} className="!px-1">
+              {t('common.reset')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="erp-pro-table-card-body">
+        <AttendanceTable
+          records={filtered}
+          loading={listQuery.isFetching}
+          onViewDailyLogs={canViewTeam ? openDailyLogsDrawer : undefined}
+          pagination={{
+            current: page,
+            pageSize: limit,
+            total: filtered.length,
+            onChange: handlePaginationChange,
+          }}
+          emptyText={
+            hasSearch && filtered.length === 0 ? (
+              <div className="erp-att-empty">
+                <p className="erp-att-empty-title">
+                  {t('pages.hr.attendance.emptyFiltered')}
+                </p>
+                <Button type="link" onClick={handleResetFilters}>
+                  {t('common.reset')}
+                </Button>
+              </div>
+            ) : (
+              emptyState
+            )
+          }
+        />
+      </div>
+    </div>
+  );
+
+  const batch = approval?.importBatch ?? null;
+  const importer = batch?.importer ?? null;
+  const importsContent = (
+    <div className="erp-att-tab-stack">
+      <section
+        className="erp-pro-card erp-att-panel"
+        aria-labelledby="erp-att-imports-title"
+      >
+        <div className="erp-att-panel-head">
+          <div className="min-w-0">
+            <h3 id="erp-att-imports-title" className="erp-att-panel-title">
+              {t('pages.hr.attendance.importsTab.title')}
+            </h3>
+            <p className="erp-att-panel-desc">
+              {t('pages.hr.attendance.importsTab.description', {
+                month: monthName,
+                year,
+              })}
+            </p>
+          </div>
+          <Button
+            type="primary"
+            icon={<UploadOutlined />}
+            onClick={() => setImportModalOpen(true)}
+          >
+            {t('pages.hr.attendance.import')}
+          </Button>
+        </div>
+        {batch ? (
+          <dl className="erp-att-panel-meta">
+            <div>
+              <dt>{t('pages.hr.attendance.importsTab.file')}</dt>
+              <dd>{batch.fileName}</dd>
+            </div>
+            <div>
+              <dt>{t('pages.hr.attendance.importsTab.importedAt')}</dt>
+              <dd>{dayjs(batch.importedAt).format('YYYY-MM-DD HH:mm')}</dd>
+            </div>
+            {importer ? (
+              <div>
+                <dt>{t('pages.hr.attendance.importsTab.importedBy')}</dt>
+                <dd>{`${importer.firstName} ${importer.lastName}`.trim()}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>{t('pages.hr.attendance.importsTab.rows')}</dt>
+              <dd className="erp-att-num">
+                {`${batch.matchedRows.toLocaleString()} / ${batch.totalRows.toLocaleString()}`}
+              </dd>
+            </div>
+            {batch.rejectedRows != null ? (
+              <div>
+                <dt>{t('pages.hr.attendance.importsTab.rejected')}</dt>
+                <dd className="erp-att-num">
+                  {batch.rejectedRows.toLocaleString()}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : (
+          <p className="erp-att-panel-desc">
+            {t('pages.hr.attendance.importsTab.none')}
+          </p>
+        )}
+      </section>
+      <AttendanceAwaitingEnrolment />
+    </div>
+  );
+
+  const scanReviewContent = (
+    <section
+      className="erp-pro-card erp-att-panel erp-att-note"
+      aria-labelledby="erp-att-scan-title"
+    >
+      <span className="erp-att-note-icon" aria-hidden>
+        <ClockCircleOutlined />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h3 id="erp-att-scan-title" className="erp-att-panel-title">
+          {t('pages.hr.attendance.scanReviewTab.title')}
+        </h3>
+        <p className="erp-att-panel-desc">
+          {t('pages.hr.attendance.scanReviewTab.description', {
+            month: monthName,
+            year,
+          })}
+        </p>
+      </div>
+      <Button
+        icon={<CheckCircleOutlined />}
+        onClick={() => router.push(reviewPath)}
+      >
+        {t('pages.hr.attendance.scanReviewTab.open', {
+          month: monthName,
+          year,
+        })}
+      </Button>
+    </section>
+  );
+
+  const importsTabLabel = (
+    <span className="erp-att-tab-label">
+      {t('pages.hr.attendance.tabs.imports')}
+      {awaitingCount > 0 ? (
+        <span className="erp-att-tab-count">{awaitingCount}</span>
+      ) : null}
+    </span>
+  );
+
   return (
     <div className="erp-pro-list-page erp-users-page erp-attendance-page erp-employees-v2 erp-attendance-v2">
       {listQuery.isError ? (
@@ -217,15 +499,35 @@ export default function AttendanceListPageContent(): React.ReactNode {
             })}
           </h2>
           <div className="erp-employees-hero-actions">
+            <div
+              className="erp-att-period"
+              role="group"
+              aria-label={t('pages.hr.attendance.period.label')}
+            >
+              <Select
+                value={month}
+                options={monthOptions}
+                onChange={handleMonthChange}
+                className="erp-att-period-month"
+                placeholder={t('pages.hr.attendance.filters.month')}
+                aria-label={t('pages.hr.attendance.filters.month')}
+              />
+              <InputNumber
+                value={year}
+                min={2020}
+                max={2030}
+                onChange={handleYearChange}
+                className="erp-att-period-year"
+                aria-label={t('pages.hr.attendance.filters.year')}
+              />
+            </div>
             {canViewHr ? (
               <HrListActions
                 compact={isCompact}
                 extra={
                   <Button
                     icon={<CheckCircleOutlined />}
-                    onClick={() =>
-                      router.push(`/hr/attendance/review/${month}/${year}`)
-                    }
+                    onClick={() => router.push(reviewPath)}
                   >
                     {t('pages.hr.attendance.review.reviewButton', {
                       month: monthName,
@@ -241,8 +543,7 @@ export default function AttendanceListPageContent(): React.ReactNode {
                       month: monthName,
                       year: String(year),
                     }),
-                    onClick: () =>
-                      router.push(`/hr/attendance/review/${month}/${year}`),
+                    onClick: () => router.push(reviewPath),
                   },
                 ]}
                 primary={{
@@ -260,121 +561,42 @@ export default function AttendanceListPageContent(): React.ReactNode {
           records={filtered}
           totalEmployees={filtered.length}
           loading={listQuery.isFetching && !listQuery.data}
+          importsPending={canViewHr ? awaitingCount : null}
         />
       </section>
 
-      <div className="erp-pro-card erp-employees-list-card">
-        <div className="erp-pro-card-toolbar erp-users-toolbar">
-          <div className="erp-users-toolbar-title flex min-w-0 flex-wrap items-center gap-3">
-            <span aria-hidden className="erp-employees-card-icon">
-              <CalendarOutlined />
-            </span>
-            <h3 className="erp-pro-card-toolbar-title">{pageTitle}</h3>
-            {canViewHr && approval ? (
-              <Tag
-                className="erp-att-status-tag"
-                color={STATUS_COLORS[approval.status]}
-                icon={
-                  approval.status === 'APPROVED' ? <LockOutlined /> : undefined
-                }
-              >
-                {t(`pages.hr.attendance.review.status.${approval.status}`)}
-              </Tag>
-            ) : null}
-          </div>
-          <div className="erp-users-toolbar-actions flex flex-wrap items-center gap-2">
-            <Tooltip title={t('common.refresh')}>
-              <Button
-                type="text"
-                icon={<ReloadOutlined />}
-                loading={listQuery.isFetching && !listQuery.isLoading}
-                onClick={() => void listQuery.refetch()}
-                aria-label={t('common.refresh')}
-              />
-            </Tooltip>
-          </div>
-        </div>
+      <AttendanceAttentionBar
+        items={attentionItems}
+        label={t('pages.hr.attendance.attention.label')}
+        dismissLabel={t('pages.hr.attendance.attention.dismiss')}
+      />
 
-        <div className="erp-users-filter-bar">
-          {canViewTeam ? (
-            <Input
-              allowClear
-              prefix={<SearchOutlined className="erp-users-search-icon" />}
-              placeholder={t('pages.hr.attendance.filters.search')}
-              className="erp-users-search-input min-w-0"
-              value={search}
-              onChange={(event) => {
-                const value = event.target.value;
-                setSearch(value);
-                setAppliedSearch(value.trim());
-                resetPage();
-              }}
-              onPressEnter={() => {
-                setAppliedSearch(search.trim());
-                resetPage();
-              }}
-              onClear={() => {
-                setSearch('');
-                setAppliedSearch('');
-                resetPage();
-              }}
-              aria-label={t('pages.hr.attendance.filters.search')}
-            />
-          ) : null}
-          <Select
-            value={month}
-            options={monthOptions}
-            onChange={handleMonthChange}
-            className="erp-users-filter-select"
-            placeholder={t('pages.hr.attendance.filters.month')}
-            aria-label={t('pages.hr.attendance.filters.month')}
-          />
-          <InputNumber
-            value={year}
-            min={2020}
-            max={2030}
-            onChange={handleYearChange}
-            className="erp-att-year-input"
-            aria-label={t('pages.hr.attendance.filters.year')}
-          />
-          <span className="erp-users-filter-spacer" aria-hidden />
-          {hasFilters ? (
-            <Button type="link" onClick={handleResetFilters} className="!px-1">
-              {t('common.reset')}
-            </Button>
-          ) : null}
-        </div>
-
-        <div className="erp-pro-table-card-body">
-          <AttendanceTable
-            records={filtered}
-            loading={listQuery.isFetching}
-            onViewDailyLogs={canViewTeam ? openDailyLogsDrawer : undefined}
-            pagination={{
-              current: page,
-              pageSize: limit,
-              total: filtered.length,
-              onChange: handlePaginationChange,
-            }}
-            emptyText={
-              hasSearch && filtered.length === 0 ? (
-                <div className="erp-att-empty">
-                  <p className="erp-att-empty-title">
-                    {t('pages.hr.attendance.emptyFiltered')}
-                  </p>
-                  <Button type="link" onClick={handleResetFilters}>
-                    {t('common.reset')}
-                  </Button>
-                </div>
-              ) : (
-                emptyState
-              )
-            }
-          />
-        </div>
-      </div>
-
-      {canViewHr ? <AttendanceAwaitingEnrolment /> : null}
+      {canViewHr ? (
+        <Tabs
+          className="erp-att-tabs"
+          activeKey={visibleTab}
+          onChange={(key) => setActiveTab(key as AttendanceTab)}
+          items={[
+            {
+              key: 'overview',
+              label: t('pages.hr.attendance.tabs.overview'),
+              children: overviewContent,
+            },
+            {
+              key: 'imports',
+              label: importsTabLabel,
+              children: importsContent,
+            },
+            {
+              key: 'scanReview',
+              label: t('pages.hr.attendance.tabs.scanReview'),
+              children: scanReviewContent,
+            },
+          ]}
+        />
+      ) : (
+        overviewContent
+      )}
 
       {canViewHr ? (
         <AttendanceImportModal
@@ -396,6 +618,8 @@ export default function AttendanceListPageContent(): React.ReactNode {
           canCorrect={false}
           canEditRecords={false}
           monthOpen={false}
+          employeeIds={filteredEmployeeIds}
+          onEmployeeChange={setDrawerEmployeeId}
           onClose={() => setDrawerEmployeeId(undefined)}
         />
       ) : null}
