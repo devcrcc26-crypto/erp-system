@@ -50,9 +50,9 @@ export interface PolicyValues {
   /**
    * true (default): a duty day with exactly one of clock-in / clock-out counts as
    * HALF_ABSENT (0.5). false: it counts as PRESENT (0); the missing-punch flag
-   * stays visible for HR review.
+   * stays visible for HR review. Versions of this key are dated per day.
    */
-  missingPunchCountsHalfAbsent: boolean;
+  missingPunchCountsAsHalfAbsent: boolean;
   // Payroll
   monthDays: number;
   leaverAllowanceMode: 'PRORATED' | 'FULL';
@@ -97,7 +97,7 @@ export const POLICY_DEFAULTS: Readonly<PolicyValues> = Object.freeze({
   enrolmentGraceWorkingDays: 5,
   forgotToClockFlagThreshold: 3,
   unpaidLeaveCountsRestDays: false,
-  missingPunchCountsHalfAbsent: true,
+  missingPunchCountsAsHalfAbsent: true,
   monthDays: 30,
   leaverAllowanceMode: 'PRORATED',
   // Absences scale transport + monthly bonus by paidDays/employedDays.
@@ -160,6 +160,11 @@ export interface PolicyDefinition {
    * payroll run is affected (not read by any calculation).
    */
   immediate?: boolean;
+  /**
+   * Versions may start on any calendar day (YYYY-MM-DD, Africa/Addis_Ababa) and
+   * are resolved per day, not per month. All other keys start on the 1st of a month.
+   */
+  dayLevelEffectiveFrom?: boolean;
   validate: (value: unknown) => string | null;
 }
 
@@ -266,7 +271,14 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
   },
   { key: 'forgotToClockFlagThreshold', group: 'ATTENDANCE', adminOnly: false, kind: 'integer', validate: intIn(1, 31) },
   { key: 'unpaidLeaveCountsRestDays', group: 'ATTENDANCE', adminOnly: false, kind: 'boolean', validate: isBool },
-  { key: 'missingPunchCountsHalfAbsent', group: 'ATTENDANCE', adminOnly: false, kind: 'boolean', validate: isBool },
+  {
+    key: 'missingPunchCountsAsHalfAbsent',
+    group: 'ATTENDANCE',
+    adminOnly: false,
+    kind: 'boolean',
+    dayLevelEffectiveFrom: true,
+    validate: isBool,
+  },
   // The joiner/leaver/renewal day-split rules are built on a 30-day month.
   { key: 'monthDays', group: 'PAYROLL', adminOnly: false, kind: 'integer', locked: true, validate: exactly(30) },
   {

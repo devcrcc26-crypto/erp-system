@@ -118,10 +118,16 @@ export interface DayDeductionContext {
   /** Policy unpaidLeaveCountsRestDays for the month. */
   unpaidLeaveCountsRestDays?: boolean;
   /**
-   * Policy missingPunchCountsHalfAbsent for the month (default true). When false,
-   * a day with exactly one punch is PRESENT (0) unless field movement applies.
+   * Policy missingPunchCountsAsHalfAbsent in force on the given calendar day
+   * (day-level effective dates; a version can start mid-month). Wins over
+   * {@link missingPunchCountsAsHalfAbsent} when provided.
    */
-  missingPunchCountsHalfAbsent?: boolean;
+  missingPunchCountsAsHalfAbsentForDate?: (date: Date) => boolean;
+  /**
+   * Fixed policy missingPunchCountsAsHalfAbsent for the whole month (default true).
+   * When false, a day with exactly one punch is PRESENT (0) unless field movement applies.
+   */
+  missingPunchCountsAsHalfAbsent?: boolean;
   /**
    * Inactive period (suspension / long leave) covering the date, with whether
    * it is paid per the inactivePaid policy. Overrides every other rule.
@@ -438,8 +444,9 @@ export function dayDeduction(
     // Policy off: exactly one punch is presence; the missing-punch flag is kept
     // by the caller. Early departure is never evaluated without both punches.
     const countsHalfAbsent =
-      context.missingPunchCountsHalfAbsent ??
-      POLICY_DEFAULTS.missingPunchCountsHalfAbsent;
+      context.missingPunchCountsAsHalfAbsentForDate?.(date) ??
+      context.missingPunchCountsAsHalfAbsent ??
+      POLICY_DEFAULTS.missingPunchCountsAsHalfAbsent;
     if (!countsHalfAbsent && missingClockIn !== missingClockOut) {
       return {
         deduction: 0,

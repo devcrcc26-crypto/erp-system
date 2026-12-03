@@ -617,8 +617,14 @@ export function buildDayDeductionContext(
       | 'earlyDepartureGraceMinutes'
       | 'earlyDepartureDeductMinutes'
       | 'unpaidLeaveCountsRestDays'
-      | 'missingPunchCountsHalfAbsent'
+      | 'missingPunchCountsAsHalfAbsent'
     >;
+    /**
+     * missingPunchCountsAsHalfAbsent resolved per calendar day (day-level effective
+     * dates). Takes precedence over `policy.missingPunchCountsAsHalfAbsent`, which
+     * is month-bound and must not be used for this key.
+     */
+    missingPunchCountsAsHalfAbsentForDate?: (date: Date) => boolean;
   },
 ): DayDeductionContext {
   const graceKeys = options?.enrolmentGraceKeys;
@@ -671,7 +677,8 @@ export function buildDayDeductionContext(
     earlyDepartureGraceMinutes: options?.policy?.earlyDepartureGraceMinutes,
     earlyDepartureDeductMinutes: options?.policy?.earlyDepartureDeductMinutes,
     unpaidLeaveCountsRestDays: options?.policy?.unpaidLeaveCountsRestDays,
-    missingPunchCountsHalfAbsent: options?.policy?.missingPunchCountsHalfAbsent,
+    missingPunchCountsAsHalfAbsent: options?.policy?.missingPunchCountsAsHalfAbsent,
+    missingPunchCountsAsHalfAbsentForDate: options?.missingPunchCountsAsHalfAbsentForDate,
     inactiveForDate: options?.inactiveForDate,
   };
 }

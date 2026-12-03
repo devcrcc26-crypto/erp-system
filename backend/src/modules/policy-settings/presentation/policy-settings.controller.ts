@@ -7,11 +7,18 @@ import { RequireAnyPermission } from '../../../shared/permissions/require-any-pe
 import { AuthenticatedUser } from '../../../shared/types/jwt-payload.type';
 import { PolicySettingsService } from '../application/policy-settings.service';
 
-const MONTH_START = /^\d{4}-\d{2}-01$/;
+/**
+ * Shape only. The service enforces the 1st-of-month rule for month-bound keys and
+ * validates the real calendar day (Africa/Addis_Ababa) for day-level keys.
+ */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class PolicyPreviewDto {
-  @ApiProperty({ example: '2026-11-01' })
-  @Matches(MONTH_START, { message: 'effectiveFrom must be YYYY-MM-01' })
+  @ApiProperty({
+    example: '2026-11-01',
+    description: 'YYYY-MM-01; day-level keys (missingPunchCountsAsHalfAbsent) accept any YYYY-MM-DD',
+  })
+  @Matches(DATE_ONLY, { message: 'effectiveFrom must be YYYY-MM-DD' })
   effectiveFrom!: string;
 }
 

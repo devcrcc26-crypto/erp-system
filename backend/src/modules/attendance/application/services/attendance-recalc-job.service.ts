@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { AttendanceRecalcJob } from '@prisma/client';
 import { PrismaService } from '../../../../shared/prisma/prisma.service';
+import { NotificationService } from '../../../notifications/application/services/notification.service';
 import { PAYROLL_LOCKED_RUN_STATUSES } from '../utils/attendance-recalc-policy.util';
 import { AttendanceService } from './attendance.service';
 
@@ -8,6 +9,69 @@ import { AttendanceService } from './attendance.service';
 export const RECALC_JOB_STALE_AFTER_MS = 30 * 60 * 1000;
 /** Longest error text stored on a job row. */
 const MAX_ERROR_LENGTH = 1000;
+/** How long a job waits for another job to finish the same company month. */
+export const RECALC_MONTH_LOCK_MAX_WAIT_MS = 10 * 60 * 1000;
+/** Poll interval while another job holds the month lock. */
+export const RECALC_MONTH_LOCK_RETRY_MS = 250;
+/** In-app notification event types sent to the user who started a job. */
+export const ATTENDANCE_RECALC_COMPLETED_EVENT = 'ATTENDANCE_RECALC_COMPLETED';
+export const ATTENDANCE_RECALC_FAILED_EVENT = 'ATTENDANCE_RECALC_FAILED';
+/** Where the finished-job notification leads. */
+export const ATTENDANCE_RECALC_NOTIFICATION_LINK = '/hr/policy-settings';
+
+/**
+ * In-process month locks (`companyId:YYYY-MM`) so two recalculations of the same
+ * month never run at the same time. Released in a finally block; the value
+ * resolves when the lock is freed so waiters wake immediately.
+ */
+const monthLocks = new Map<string, Promise<void>>();
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Lock key for one company month. */
+export function recalcMonthLockKey(companyId: string, month: number, year: number): string {
+  return `${companyId}:${year}-${String(month).padStart(2, '0')}`;
+}
+
+/** True while some job in this process is recalculating the month. */
+export function isRecalcMonthLocked(key: string): boolean {
+  return monthLocks.has(key);
+}
+
+/**
+ * Waits (polling, up to `maxWaitMs`) until the month is free, then takes the lock.
+ * Returns the release function. Throws when the wait times out.
+ */
+export async function acquireRecalcMonthLock(
+  key: string,
+  maxWaitMs: number = RECALC_MONTH_LOCK_MAX_WAIT_MS,
+  retryMs: number = RECALC_MONTH_LOCK_RETRY_MS,
+): Promise<() => void> {
+  const deadline = Date.now() + maxWaitMs;
+  for (;;) {
+    const held = monthLocks.get(key);
+    if (!held) {
+      break;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`another recalculation of ${key} is still running`);
+    }
+    await Promise.race([held, sleep(retryMs)]);
+  }
+  // No await between the check above and the set below: acquisition is atomic.
+  let resolveLock: () => void = () => undefined;
+  const lock = new Promise<void>((resolve) => {
+    resolveLock = resolve;
+  });
+  monthLocks.set(key, lock);
+  return (): void => {
+    // Only the current holder may free the key (release is idempotent).
+    if (monthLocks.get(key) === lock) {
+      monthLocks.delete(key);
+    }
+    resolveLock();
+  };
+}
 
 export interface RecalcMonth {
   month: number;
@@ -22,6 +86,10 @@ export interface AttendanceRecalcPreview {
   lockedMonths: number;
   /** Labels (YYYY-MM) of the open months, oldest first. */
   monthLabels: string[];
+  /** Distinct employees with attendance records in the open and locked months. */
+  employeeCount: number;
+  /** First affected month (YYYY-MM); the effective month when nothing is imported yet. */
+  fromMonthLabel: string;
 }
 
 export interface AttendanceRecalcJobView {
@@ -66,6 +134,8 @@ function toView(job: AttendanceRecalcJob): AttendanceRecalcJobView {
  * The HTTP request only creates the job row; months are processed sequentially
  * on a later tick through AttendanceService.recalculateCompanyAttendanceMonth,
  * which skips approved / payroll-locked months and flags them stale instead.
+ * A month is recalculated under an in-process company-month lock, and the user
+ * who started the job is notified when it finishes.
  */
 @Injectable()
 export class AttendanceRecalcJobService {
@@ -74,6 +144,7 @@ export class AttendanceRecalcJobService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly attendanceService: AttendanceService,
+    private readonly notificationService: NotificationService,
   ) {}
 
   /**
@@ -136,11 +207,35 @@ export class AttendanceRecalcJobService {
       fromMonthStart,
       untilMonthIndexExclusive,
     );
+    const months = [...open, ...locked].sort(
+      (a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month),
+    );
+    const first = months[0];
     return {
       openMonths: open.length,
       lockedMonths: locked.length,
       monthLabels: open.map((m) => monthKey(m.month, m.year)),
+      employeeCount: await this.countEmployees(companyId, months),
+      fromMonthLabel: first
+        ? monthKey(first.month, first.year)
+        : monthKey(fromMonthStart.getUTCMonth() + 1, fromMonthStart.getUTCFullYear()),
     };
+  }
+
+  /** Distinct employees with an attendance record in any of the months. */
+  private async countEmployees(companyId: string, months: readonly RecalcMonth[]): Promise<number> {
+    if (months.length === 0) {
+      return 0;
+    }
+    const rows = await this.prisma.attendanceRecord.findMany({
+      where: {
+        companyId,
+        OR: months.map(({ month, year }) => ({ month, year })),
+      },
+      select: { employeeId: true },
+      distinct: ['employeeId'],
+    });
+    return rows.length;
   }
 
   /**
@@ -201,7 +296,10 @@ export class AttendanceRecalcJobService {
     let locked = 0;
     const failures: string[] = [];
     for (const { month, year } of months) {
+      // Two recalculations of the same company month never run at the same time.
+      let release: (() => void) | null = null;
       try {
+        release = await acquireRecalcMonthLock(recalcMonthLockKey(companyId, month, year));
         const result = await this.attendanceService.recalculateCompanyAttendanceMonth(
           companyId,
           month,
@@ -215,13 +313,15 @@ export class AttendanceRecalcJobService {
         const message = error instanceof Error ? error.message : String(error);
         failures.push(`${monthKey(month, year)}: ${message}`);
         this.logger.error(`[AttendanceRecalcJob] ${jobId} ${monthKey(month, year)} failed: ${message}`);
+      } finally {
+        release?.();
       }
       await this.prisma.attendanceRecalcJob.update({
         where: { id: jobId },
         data: { completedMonths: completed, lockedMonths: locked },
       });
     }
-    await this.prisma.attendanceRecalcJob.update({
+    const finished = await this.prisma.attendanceRecalcJob.update({
       where: { id: jobId },
       data: {
         status: failures.length > 0 ? 'FAILED' : 'COMPLETED',
@@ -231,6 +331,38 @@ export class AttendanceRecalcJobService {
         finishedAt: new Date(),
       },
     });
+    await this.notifyFinished(finished);
+  }
+
+  /**
+   * Tells the user who started the job how it ended (months done, locked, errors).
+   * A notification failure is logged and never fails the job.
+   */
+  private async notifyFinished(job: AttendanceRecalcJob): Promise<void> {
+    const failed = job.status === 'FAILED';
+    const policy = job.policyKey ?? 'policy';
+    const summary = `${job.completedMonths} of ${job.totalMonths} month(s) recalculated; ${job.lockedMonths} locked month(s) left unchanged and flagged under Needs attention.`;
+    try {
+      await this.notificationService.send(
+        { companyId: job.companyId, userId: job.createdBy },
+        {
+          recipientId: job.createdBy,
+          eventType: failed ? ATTENDANCE_RECALC_FAILED_EVENT : ATTENDANCE_RECALC_COMPLETED_EVENT,
+          channel: 'IN_APP',
+          subject: failed
+            ? 'Attendance recalculation finished with errors'
+            : 'Attendance recalculation completed',
+          body: failed
+            ? `The recalculation for ${policy} finished with errors. ${summary} Errors: ${job.error ?? 'unknown error'}`
+            : `The recalculation for ${policy} is complete. ${summary}`,
+          link: ATTENDANCE_RECALC_NOTIFICATION_LINK,
+        },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `[AttendanceRecalcJob] ${job.id} could not notify ${job.createdBy}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**

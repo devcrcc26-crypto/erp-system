@@ -1146,7 +1146,8 @@ model PolicySetting {
   companyId     String   @map("company_id")
   key           String
   value         Json
-  /// Always the 1st of a month.
+  /// The 1st of a month, EXCEPT day-level keys (PolicyDefinition.dayLevelEffectiveFrom,
+  /// e.g. missingPunchCountsAsHalfAbsent) which may start on any calendar day (Africa/Addis_Ababa).
   effectiveFrom DateTime @map("effective_from") @db.Date
   reason        String
   createdById   String   @map("created_by_id")
@@ -4887,7 +4888,7 @@ enum AttendanceRecalcJobStatus {
   FAILED
 }
 
-/// Background attendance recalculation started by a policy change (e.g. missingPunchCountsHalfAbsent).
+/// Background attendance recalculation started by a policy change (e.g. missingPunchCountsAsHalfAbsent).
 /// Months are processed one by one; approved / payroll-locked months are only marked stale.
 model AttendanceRecalcJob {
   id              String                     @id @default(uuid())

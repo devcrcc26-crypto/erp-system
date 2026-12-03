@@ -10,6 +10,26 @@ export const PAYROLL_LOCKED_RUN_STATUSES = [
 ] as const;
 
 /**
+ * With missingPunchCountsAsHalfAbsent off, a one-punch duty day is PRESENT, so the
+ * recalculation must not judge lateness without a clock-in or early departure
+ * without a clock-out (the MISSING_CLOCK_* flags remain). SCAN_ONLY days never
+ * evaluate either.
+ */
+export function missingPunchSkipsChecks(input: {
+  /** missingPunchCountsAsHalfAbsent in force on the day. */
+  countsAsHalfAbsent: boolean;
+  clockIn: string | null | undefined;
+  clockOut: string | null | undefined;
+  scanOnly: boolean;
+}): { skipLate: boolean; skipEarly: boolean } {
+  const applies = !input.countsAsHalfAbsent && !input.scanOnly;
+  return {
+    skipLate: applies && !input.clockIn,
+    skipEarly: applies && !input.clockOut,
+  };
+}
+
+/**
  * Returns true when the company payroll run for the period is approved or paid.
  */
 export async function isPayrollMonthLocked(

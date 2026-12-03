@@ -981,6 +981,9 @@
         "newValue": "New value",
         "effectiveFrom": "Applies from",
         "effectiveFromHint": "Months before this keep the current rule.",
+        "effectiveFromDayHint": "Pick the first day the new rule applies, on the Addis Ababa calendar. Days before it keep the current rule.",
+        "effectiveFromDayRequired": "Choose the date this takes effect.",
+        "changeHistory": "Change history",
         "reason": "Reason",
         "reasonRequired": "Enter the reason for this change.",
         "save": "Save change",
@@ -993,6 +996,8 @@
         "recalcPreviewTitle": "Attendance will be recalculated",
         "recalcPreviewSummary": "{{open}} open month(s) will be rewritten in the background. {{locked}} approved or payroll-locked month(s) are not changed; they are marked stale.",
         "recalcPreviewMonths": "Months: {{months}}",
+        "recalcPreviewMessage": "This will recalculate {{open}} months (from {{from}} onward) for {{employees}} employees. {{locked}} months are locked and won't change: changes there will appear in Needs attention.",
+        "recalcConfirm": "I understand attendance will be recalculated in the background.",
         "recalcPreviewNone": "No imported attendance months are affected.",
         "recalcBannerRunning": "Recalculating attendance: {{completed}} of {{total}} months processed ({{locked}} locked).",
         "recalcBannerCompleted": "Attendance recalculation finished: {{completed}} of {{total}} months processed ({{locked}} locked, marked stale).",
@@ -1086,9 +1091,9 @@
             "description": "When on, unpaid leave deducts every calendar day in its range, including days off and holidays.",
             "example": "On: unpaid leave Friday–Monday = 4 days deducted. Off (default): duty days only; days off and holidays stay paid."
           },
-          "missingPunchCountsHalfAbsent": {
-            "title": "Missing punch counts as half-day absence",
-            "description": "When on (default), a working day with only a clock-in or only a clock-out is a half-day absence. When off, it counts as present; the missing-punch flag stays visible for HR review. Days with no scans are still absent.",
+          "missingPunchCountsAsHalfAbsent": {
+            "title": "Count a missing clock-in or clock-out as half a day absent",
+            "description": "When on (default), a working day with only a clock-in or only a clock-out counts as half a day absent. When off, the day counts as present and is not marked late or as an early departure; the missing-punch flag stays visible for HR review. Days with no scans are still absent. The new rule applies from the exact day you choose.",
             "example": "On: clock-in at 08:00, no clock-out = 0.5 day deducted. Off: the day is present, flagged \"Missing clock-out\"."
           },
           "monthDays": {

@@ -119,11 +119,14 @@ import {
   isPayrollMonthLocked,
   markAttendanceMonthRecalcStale,
   markPayrollAttendanceSnapshotStale,
+  missingPunchSkipsChecks,
 } from '../utils/attendance-recalc-policy.util';
 import type { PolicyValues } from '../../../../shared/policy/policy-definitions';
 import {
   getPolicy,
   loadPolicySnapshot,
+  loadPolicyVersionRows,
+  resolvePolicyValues,
 } from '../../../../shared/policy/policy-reader.util';
 import {
   inactiveSpanOn,
@@ -6477,6 +6480,20 @@ export class AttendanceService
     const presentByDecision = isCountedPresentMatchMethod(record.matchMethod);
     // Policies as of the attendance month - never "current".
     const policy = await loadPolicySnapshot(readDb, companyId, monthStart);
+    // missingPunchCountsAsHalfAbsent has day-level effective dates: resolve it per
+    // calendar day from the saved versions, never from the month snapshot above.
+    const policyVersionRows = await loadPolicyVersionRows(readDb, companyId);
+    const missingPunchByDay = new Map<string, boolean>();
+    const missingPunchCountsAsHalfAbsentForDate = (date: Date): boolean => {
+      const dayKey = dateToYyyyMmDd(date);
+      const cached = missingPunchByDay.get(dayKey);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const resolved = resolvePolicyValues(policyVersionRows, date).missingPunchCountsAsHalfAbsent;
+      missingPunchByDay.set(dayKey, resolved);
+      return resolved;
+    };
     const inactiveSpans =
       (await loadInactiveSpansForMonth(readDb, [employeeId], month, year)).get(employeeId) ?? [];
 
@@ -6549,6 +6566,7 @@ export class AttendanceService
         scanOnlyRuleByDate,
         scheduleFlagsByDate,
         policy,
+        missingPunchCountsAsHalfAbsentForDate,
         inactiveForDate: (date) => {
           const span = inactiveSpanOn(date, inactiveSpans);
           return span ? { paid: policy.inactivePaid[span.type] } : null;
@@ -6640,8 +6658,19 @@ export class AttendanceService
       }
       const afterSeparation =
         separationEnd != null && log.date.getTime() > separationEnd.getTime();
+      // Day-level policy: resolved for this date, never from the month snapshot.
+      const missingPunchPolicyOff = !missingPunchCountsAsHalfAbsentForDate(log.date);
+      // Policy off + one punch missing: the day is PRESENT, so lateness is not
+      // judged without a clock-in and early departure not without a clock-out.
+      const punchSkips = missingPunchSkipsChecks({
+        countsAsHalfAbsent: !missingPunchPolicyOff,
+        clockIn,
+        clockOut,
+        scanOnly,
+      });
       if (
         log.isLate &&
+        !punchSkips.skipLate &&
         inEmployedWindow &&
         !afterSeparation &&
         (status === 'PRESENT' || status === 'HALF_ABSENT' || status === 'FIELD_MOVEMENT_PENDING')
@@ -6682,12 +6711,21 @@ export class AttendanceService
         status === 'WORKED_ON_DAY_OFF' ||
         status === 'SUNDAY';
 
-      // missingPunchCountsHalfAbsent off: a one-punch day is PRESENT, but the
-      // MISSING_CLOCK_* flag and booleans must stay visible for HR review.
+      // missingPunchCountsAsHalfAbsent off on this day: a one-punch day is PRESENT,
+      // but the MISSING_CLOCK_* flag and booleans must stay visible for HR review.
       const keepMissingPunchMarkers =
-        !policy.missingPunchCountsHalfAbsent &&
+        missingPunchPolicyOff &&
         !scanOnly &&
         !coverageSuppressesScanFlags;
+      // Only the MISSING_CLOCK_* markers remain; no late / early-leave on the day.
+      const skipLateCheck = keepMissingPunchMarkers && punchSkips.skipLate;
+      const skipEarlyCheck = keepMissingPunchMarkers && punchSkips.skipEarly;
+      if (skipLateCheck) {
+        log.isLate = false;
+        log.lateMinutes = 0;
+      }
+      const storedEarlyLeave = skipEarlyCheck ? false : isEarlyLeave;
+      const storedEarlyLeaveMinutes = skipEarlyCheck ? 0 : earlyLeaveMinutes;
       const nextMissingClockIn = flag === AttendanceDayFlag.MISSING_CLOCK_IN;
       const nextMissingClockOut = flag === AttendanceDayFlag.MISSING_CLOCK_OUT;
 
@@ -6722,8 +6760,8 @@ export class AttendanceService
           dayDeduction: inEmployedWindow && !afterSeparation ? deduction : 0,
           coverageState,
           coverageRequestId,
-          isEarlyLeave: coverageSuppressesScanFlags ? false : isEarlyLeave,
-          earlyLeaveMinutes: coverageSuppressesScanFlags ? 0 : earlyLeaveMinutes,
+          isEarlyLeave: coverageSuppressesScanFlags ? false : storedEarlyLeave,
+          earlyLeaveMinutes: coverageSuppressesScanFlags ? 0 : storedEarlyLeaveMinutes,
           flag,
           flagResolved: nextFlagResolved,
           flagResolvedAt: nextFlagResolvedAt,
@@ -6754,6 +6792,7 @@ export class AttendanceService
             ? {
                 missingClockIn: nextMissingClockIn,
                 missingClockOut: nextMissingClockOut,
+                ...(skipLateCheck ? { isLate: false, lateMinutes: 0 } : {}),
               }
             : {}),
           ...scanReview,
@@ -6779,8 +6818,8 @@ export class AttendanceService
       log.scheduledHours = scheduledHours as never;
       log.dayStatus = status as AttendanceDayStatus;
       log.dayDeduction = (inEmployedWindow ? deduction : 0) as never;
-      log.isEarlyLeave = isEarlyLeave;
-      log.earlyLeaveMinutes = earlyLeaveMinutes;
+      log.isEarlyLeave = storedEarlyLeave;
+      log.earlyLeaveMinutes = storedEarlyLeaveMinutes;
       Object.assign(log, {
         earlyDepartureBand: earlyBand === 'NONE' ? null : earlyBand,
         earlyDepartureWouldDeduct: earlyWould,

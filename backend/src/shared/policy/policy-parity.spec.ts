@@ -46,7 +46,7 @@ describe('policy defaults = the agreed rules', () => {
       enrolmentGraceWorkingDays: 5, // agreed 2026-10-15: present until first scan, max 5 working days (was uncapped)
       forgotToClockFlagThreshold: 3, // FORGOT_TO_CLOCK_FLAG_THRESHOLD
       unpaidLeaveCountsRestDays: false, // agreed 2026-10-15: rest days inside unpaid leave stay paid (was true)
-      missingPunchCountsHalfAbsent: true, // a one-punch day stays HALF_ABSENT 0.5 until a company turns it off
+      missingPunchCountsAsHalfAbsent: true, // a one-punch day stays HALF_ABSENT 0.5 until a company turns it off
       monthDays: 30, // PAYROLL_MONTH_DAYS
       leaverAllowanceMode: 'PRORATED', // LEAVER_ALLOWANCE_MODE
       allowancesReducedByAbsence: true, // ALLOWANCES_REDUCED_BY_ABSENCE — absences cut transport + bonus

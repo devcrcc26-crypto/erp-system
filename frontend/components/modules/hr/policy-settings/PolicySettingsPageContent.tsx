@@ -107,6 +107,11 @@ function monthLabel(ymd: string): string {
   return dayjs(ymd).format('MMM YYYY');
 }
 
+/** Month for month-bound keys; the exact day for day-level keys. */
+function effectiveLabel(item: Pick<PolicyItem, 'dayLevelEffectiveFrom'>, ymd: string): string {
+  return item.dayLevelEffectiveFrom ? dayjs(ymd).format('YYYY-MM-DD') : monthLabel(ymd);
+}
+
 /** Editor for one policy value; `onChange(null-error)` reports JSON parse errors via `onError`. */
 function ValueEditor({
   item,
@@ -378,26 +383,41 @@ function EditPolicyModal({
   const messageApi = useAppMessage();
   const save = useSavePolicy();
   const [value, setValue] = useState<unknown>(() => structuredClone(item.currentValue));
+  const dayLevel = item.dayLevelEffectiveFrom === true;
   const [month, setMonth] = useState<Dayjs>(() =>
     item.immediate ? dayjs().startOf('month') : dayjs().add(1, 'month').startOf('month'),
   );
+  // Day-level keys start empty: the date must be chosen on purpose before saving.
+  const [day, setDay] = useState<Dayjs | null>(null);
   const [reason, setReason] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const effectiveFrom = month.startOf('month').format('YYYY-MM-DD');
+  const [recalcConfirmed, setRecalcConfirmed] = useState(false);
+  const effectiveFrom: string | null = dayLevel
+    ? (day ? day.format('YYYY-MM-DD') : null)
+    : month.startOf('month').format('YYYY-MM-DD');
   const preview = useQuery({
     queryKey: ['policy-settings', 'preview', item.key, effectiveFrom],
-    queryFn: () => previewPolicyChange(item.key, effectiveFrom),
-    // Immediate keys never affect payroll runs.
-    enabled: !item.immediate,
+    queryFn: () => previewPolicyChange(item.key, effectiveFrom ?? ''),
+    // Immediate keys never affect payroll runs; day-level keys wait for a date.
+    enabled: !item.immediate && effectiveFrom !== null,
   });
   const affected = preview.data?.affectedRuns ?? [];
   const recalc = preview.data?.attendanceRecalc;
+  const recalcMonths = recalc ? recalc.openMonths + recalc.lockedMonths : 0;
   const name = t(`${P}.keys.${item.key}.title`);
   const canSave =
-    reason.trim().length >= 3 && !jsonError && (affected.length === 0 || confirmed);
+    effectiveFrom !== null &&
+    reason.trim().length >= 3 &&
+    !jsonError &&
+    !preview.isFetching &&
+    (affected.length === 0 || confirmed) &&
+    (recalcMonths === 0 || recalcConfirmed);
 
   async function submit(): Promise<void> {
+    if (effectiveFrom === null) {
+      return;
+    }
     try {
       const saved = await save.mutateAsync({
         key: item.key,
@@ -422,7 +442,7 @@ function EditPolicyModal({
     <Modal
       open
       centered
-      width={520}
+      width={dayLevel ? 720 : 520}
       title={t(`${P}.editTitle`, { name })}
       okText={t(`${P}.save`)}
       okButtonProps={{ disabled: !canSave }}
@@ -452,6 +472,26 @@ function EditPolicyModal({
         {item.immediate ? (
           <Form.Item label={t(`${P}.effectiveFrom`)}>
             <span className="text-sm">{t(`${P}.immediateHint`)}</span>
+          </Form.Item>
+        ) : dayLevel ? (
+          <Form.Item
+            label={t(`${P}.effectiveFrom`)}
+            extra={t(`${P}.effectiveFromDayHint`)}
+            validateStatus={day ? undefined : 'warning'}
+            help={day ? undefined : t(`${P}.effectiveFromDayRequired`)}
+          >
+            <DatePicker
+              allowClear
+              className="w-full"
+              format="YYYY-MM-DD"
+              value={day}
+              aria-label={t(`${P}.effectiveFrom`)}
+              onChange={(v) => {
+                setDay(v);
+                setConfirmed(false);
+                setRecalcConfirmed(false);
+              }}
+            />
           </Form.Item>
         ) : (
           <Form.Item
@@ -523,13 +563,15 @@ function EditPolicyModal({
           className="erp-policy-modal-alert"
           title={t(`${P}.recalcPreviewTitle`)}
           description={
-            recalc.openMonths + recalc.lockedMonths === 0 ? (
+            recalcMonths === 0 ? (
               t(`${P}.recalcPreviewNone`)
             ) : (
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-2">
                 <span>
-                  {t(`${P}.recalcPreviewSummary`, {
+                  {t(`${P}.recalcPreviewMessage`, {
                     open: recalc.openMonths,
+                    from: monthLabel(`${recalc.fromMonthLabel}-01`),
+                    employees: recalc.employeeCount,
                     locked: recalc.lockedMonths,
                   })}
                 </span>
@@ -542,40 +584,34 @@ function EditPolicyModal({
                     })}
                   </span>
                 ) : null}
+                <Checkbox
+                  checked={recalcConfirmed}
+                  onChange={(e) => setRecalcConfirmed(e.target.checked)}
+                >
+                  {t(`${P}.recalcConfirm`)}
+                </Checkbox>
               </div>
             )
           }
         />
       ) : null}
+      {dayLevel ? (
+        <section className="mt-4" aria-label={t(`${P}.changeHistory`)}>
+          <h4 className="mb-2 text-sm font-semibold">{t(`${P}.changeHistory`)}</h4>
+          <PolicyHistoryTable item={item} />
+        </section>
+      ) : null}
     </Modal>
   );
 }
 
-function HistoryModal({
-  item,
-  onClose,
-}: {
-  item: PolicyItem;
-  onClose: () => void;
-}): React.ReactNode {
+/** Change history of one policy (who, when, why, old → new). */
+function PolicyHistoryTable({ item }: { item: PolicyItem }): React.ReactNode {
   const { t } = useEpcTranslation();
+  if (item.history.length === 0) {
+    return <p className="erp-policy-history-empty">{t(`${P}.historyEmpty`)}</p>;
+  }
   return (
-    <Modal
-      open
-      centered
-      width={860}
-      title={t(`${P}.historyTitle`, {
-        name: t(`${P}.keys.${item.key}.title`),
-      })}
-      footer={null}
-      onCancel={onClose}
-      destroyOnHidden
-      rootClassName="erp-policy-modal"
-      className="erp-policy-modal"
-    >
-      {item.history.length === 0 ? (
-        <p className="erp-policy-history-empty">{t(`${P}.historyEmpty`)}</p>
-      ) : (
         <Table
           className="erp-policy-history-table erp-pro-table"
           size="middle"
@@ -588,7 +624,7 @@ function HistoryModal({
               title: t(`${P}.historyFrom`),
               dataIndex: 'effectiveFrom',
               width: 110,
-              render: (v: string) => monthLabel(v),
+              render: (v: string) => effectiveLabel(item, v),
             },
             {
               title: t(`${P}.historyChange`),
@@ -622,7 +658,32 @@ function HistoryModal({
             },
           ]}
         />
-      )}
+  );
+}
+
+function HistoryModal({
+  item,
+  onClose,
+}: {
+  item: PolicyItem;
+  onClose: () => void;
+}): React.ReactNode {
+  const { t } = useEpcTranslation();
+  return (
+    <Modal
+      open
+      centered
+      width={860}
+      title={t(`${P}.historyTitle`, {
+        name: t(`${P}.keys.${item.key}.title`),
+      })}
+      footer={null}
+      onCancel={onClose}
+      destroyOnHidden
+      rootClassName="erp-policy-modal"
+      className="erp-policy-modal"
+    >
+      <PolicyHistoryTable item={item} />
     </Modal>
   );
 }
@@ -700,7 +761,7 @@ function PolicyCard({
             >
               {t(`${P}.scheduledFrom`, {
                 value: formatValue(item, s.value, t),
-                month: monthLabel(s.effectiveFrom),
+                month: effectiveLabel(item, s.effectiveFrom),
               })}
             </span>
           ))}

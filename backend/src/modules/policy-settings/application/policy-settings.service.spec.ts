@@ -50,7 +50,13 @@ function makeService(opts: { roles: string[]; runs?: Run[] }) {
   };
   const audit = { create: jest.fn(async () => undefined), buildFromRequestContext: (x: any) => x };
   const recalcJobs = {
-    preview: jest.fn(async () => ({ openMonths: 2, lockedMonths: 1, monthLabels: ['2026-10', '2026-11'] })),
+    preview: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({
+      openMonths: 2,
+      lockedMonths: 1,
+      monthLabels: ['2026-10', '2026-11'],
+      employeeCount: 7,
+      fromMonthLabel: '2026-10',
+    })),
     enqueue: jest.fn<(...args: unknown[]) => Promise<{ jobId: string } | null>>(async () => ({ jobId: 'job-1' })),
   };
   const service = new PolicySettingsService(prisma, audit as any, recalcJobs as any);
@@ -196,16 +202,18 @@ describe('PolicySettingsService', () => {
     });
   });
 
-  describe('missingPunchCountsHalfAbsent (background attendance recalculation)', () => {
+  describe('missingPunchCountsAsHalfAbsent (background attendance recalculation)', () => {
     const input = { value: false, effectiveFrom: '2026-10-01', reason: 'One punch is presence' };
 
     it('preview adds open vs locked attendance months for this key only', async () => {
       const { service, recalcJobs } = makeService({ roles: ['HR Manager'] });
-      const preview = await service.preview(ctx, 'missingPunchCountsHalfAbsent', '2026-10-01');
+      const preview = await service.preview(ctx, 'missingPunchCountsAsHalfAbsent', '2026-10-01');
       expect(preview.attendanceRecalc).toEqual({
         openMonths: 2,
         lockedMonths: 1,
         monthLabels: ['2026-10', '2026-11'],
+        employeeCount: 7,
+        fromMonthLabel: '2026-10',
       });
       expect(recalcJobs.preview).toHaveBeenCalledWith(COMPANY, new Date(Date.UTC(2026, 9, 1)), Number.POSITIVE_INFINITY);
       const other = await service.preview(ctx, 'lateGraceMinutes', '2026-10-01');
@@ -214,14 +222,14 @@ describe('PolicySettingsService', () => {
 
     it('save returns the jobId and starts the job from the effective month', async () => {
       const { service, recalcJobs } = makeService({ roles: ['HR Manager'] });
-      const saved = await service.save(ctx, 'missingPunchCountsHalfAbsent', input);
+      const saved = await service.save(ctx, 'missingPunchCountsAsHalfAbsent', input);
       expect(saved.jobId).toBe('job-1');
       expect(saved.currentValue).toBe(false);
       expect(recalcJobs.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({
           companyId: COMPANY,
           userId: 'hr-manager',
-          policyKey: 'missingPunchCountsHalfAbsent',
+          policyKey: 'missingPunchCountsAsHalfAbsent',
           fromMonthStart: new Date(Date.UTC(2026, 9, 1)),
         }),
       );
@@ -237,9 +245,101 @@ describe('PolicySettingsService', () => {
     it('a failure to start the job does not undo the saved policy', async () => {
       const { service, recalcJobs, settings } = makeService({ roles: ['HR Manager'] });
       recalcJobs.enqueue.mockRejectedValueOnce(new Error('db down'));
-      const saved = await service.save(ctx, 'missingPunchCountsHalfAbsent', input);
+      const saved = await service.save(ctx, 'missingPunchCountsAsHalfAbsent', input);
       expect(saved.jobId).toBeUndefined();
       expect(settings).toHaveLength(1);
+    });
+  });
+
+  describe('missingPunchCountsAsHalfAbsent (day-level effective dates)', () => {
+    const KEY = 'missingPunchCountsAsHalfAbsent';
+    const dayInput = (effectiveFrom: string) => ({ value: false, effectiveFrom, reason: 'One punch is presence' });
+    const isoDay = (offsetDays: number): string =>
+      new Date(todayInAddisUtc().getTime() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
+    it('accepts any real calendar day and stores it as given', async () => {
+      const { service, settings } = makeService({ roles: ['HR Manager'] });
+      await service.save(ctx, KEY, dayInput('2026-10-15'));
+      expect(settings[0]!.effectiveFrom).toEqual(new Date(Date.UTC(2026, 9, 15)));
+    });
+
+    it('rejects malformed and impossible dates', async () => {
+      const { service } = makeService({ roles: ['HR Manager'] });
+      for (const bad of ['2026-10', '15-10-2026', '2026-02-30', '2026-13-01', '']) {
+        await expect(service.save(ctx, KEY, dayInput(bad))).rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.preview(ctx, KEY, bad)).rejects.toBeInstanceOf(BadRequestException);
+      }
+    });
+
+    it('other keys still require the 1st of a month', async () => {
+      const { service } = makeService({ roles: ['HR Manager'] });
+      await expect(
+        service.save(ctx, 'lateGraceMinutes', { value: 20, effectiveFrom: '2026-10-15', reason: 'New rule' }),
+      ).rejects.toThrow('first day of a month');
+    });
+
+    it('saving enqueues the recalculation from the month of the chosen day', async () => {
+      const { service, recalcJobs } = makeService({ roles: ['HR Manager'] });
+      const saved = await service.save(ctx, KEY, dayInput('2026-10-15'));
+      expect(saved.jobId).toBe('job-1');
+      expect(recalcJobs.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          policyKey: KEY,
+          fromMonthStart: new Date(Date.UTC(2026, 9, 1)),
+          untilMonthIndexExclusive: Number.POSITIVE_INFINITY,
+        }),
+      );
+    });
+
+    it('preview reports open vs locked months, employees and the first month', async () => {
+      const { service, recalcJobs } = makeService({ roles: ['HR Manager'] });
+      const preview = await service.preview(ctx, KEY, '2026-10-15');
+      expect(preview.attendanceRecalc).toMatchObject({
+        openMonths: 2,
+        lockedMonths: 1,
+        employeeCount: 7,
+        fromMonthLabel: '2026-10',
+      });
+      expect(recalcJobs.preview).toHaveBeenCalledWith(COMPANY, new Date(Date.UTC(2026, 9, 1)), Number.POSITIVE_INFINITY);
+    });
+
+    it('a later version that starts mid-month still leaves its own month to this version', async () => {
+      const { service, recalcJobs } = makeService({ roles: ['HR Manager'] });
+      await service.save(ctx, KEY, { value: true, effectiveFrom: '2026-10-15', reason: 'Back to half-day' });
+      await service.preview(ctx, KEY, '2026-09-10');
+      // October (index 2026*12+9) is partly governed by the September version: until = November.
+      expect(recalcJobs.preview).toHaveBeenLastCalledWith(
+        COMPANY,
+        new Date(Date.UTC(2026, 8, 1)),
+        2026 * 12 + 10,
+      );
+      // A later version on the 1st governs its whole month: until = that month.
+      await service.save(ctx, KEY, { value: true, effectiveFrom: '2026-12-01', reason: 'Fresh month start' });
+      await service.preview(ctx, KEY, '2026-11-20');
+      expect(recalcJobs.preview).toHaveBeenLastCalledWith(
+        COMPANY,
+        new Date(Date.UTC(2026, 10, 1)),
+        2026 * 12 + 11,
+      );
+    });
+
+    it('the current value follows the day, not the month', async () => {
+      const { service } = makeService({ roles: ['HR Manager'] });
+      const yesterday = isoDay(-1);
+      const tomorrow = isoDay(1);
+      const afterPast = await service.save(ctx, KEY, dayInput(yesterday));
+      expect(afterPast).toMatchObject({ currentValue: false, currentSource: 'SETTING', dayLevelEffectiveFrom: true });
+      const afterFuture = await service.save(ctx, KEY, { value: true, effectiveFrom: tomorrow, reason: 'Back on' });
+      expect(afterFuture.currentValue).toBe(false);
+      expect(afterFuture.scheduled).toEqual([{ effectiveFrom: tomorrow, value: true }]);
+      expect(afterFuture.history).toHaveLength(2);
+    });
+
+    it('month-bound keys are not flagged day-level', async () => {
+      const { service } = makeService({ roles: ['HR Manager'] });
+      const list = await service.list(ctx);
+      expect(list.items.find((i) => i.key === 'lateGraceMinutes')!.dayLevelEffectiveFrom).toBe(false);
+      expect(list.items.find((i) => i.key === KEY)!.dayLevelEffectiveFrom).toBe(true);
     });
   });
 

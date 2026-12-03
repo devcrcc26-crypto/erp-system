@@ -74,6 +74,14 @@ async function loadRows(db: Db, companyId: string): Promise<PolicyVersionRow[]> 
   return rows;
 }
 
+/**
+ * All saved policy versions for the company (60 s cache). Used by day-level keys
+ * that must be resolved per calendar day rather than per month.
+ */
+export async function loadPolicyVersionRows(db: Db, companyId: string): Promise<PolicyVersionRow[]> {
+  return loadRows(db, companyId);
+}
+
 /** Drops cached versions so the next read sees a just-saved policy. */
 export function invalidatePolicyCache(db: Db, companyId: string): void {
   cache.get(db)?.delete(companyId);

@@ -1637,24 +1637,24 @@ describe('dayDeduction / summarizeMonthAbsence', () => {
   });
 });
 
-describe('dayDeduction - missingPunchCountsHalfAbsent policy', () => {
+describe('dayDeduction - missingPunchCountsAsHalfAbsent policy', () => {
   const monday = d(2026, 11, 2);
   const clockInOnly = dayInput(monday, { clockIn: '08:00', clockOut: null });
   const clockOutOnly = dayInput(monday, { clockIn: null, clockOut: '17:30' });
   const noScans = dayInput(monday, { clockIn: null, clockOut: null });
 
   it('policy false: clock-in only → PRESENT 0', () => {
-    const r = dayDeduction(monday, clockInOnly, emptyContext({ missingPunchCountsHalfAbsent: false }));
+    const r = dayDeduction(monday, clockInOnly, emptyContext({ missingPunchCountsAsHalfAbsent: false }));
     expect(r).toMatchObject({ deduction: 0, status: 'PRESENT' });
   });
 
   it('policy false: clock-out only → PRESENT 0', () => {
-    const r = dayDeduction(monday, clockOutOnly, emptyContext({ missingPunchCountsHalfAbsent: false }));
+    const r = dayDeduction(monday, clockOutOnly, emptyContext({ missingPunchCountsAsHalfAbsent: false }));
     expect(r).toMatchObject({ deduction: 0, status: 'PRESENT' });
   });
 
   it('policy true (explicit) → HALF_ABSENT 0.5 for either missing punch', () => {
-    const context = emptyContext({ missingPunchCountsHalfAbsent: true });
+    const context = emptyContext({ missingPunchCountsAsHalfAbsent: true });
     expect(dayDeduction(monday, clockInOnly, context)).toMatchObject({ deduction: 0.5, status: 'HALF_ABSENT' });
     expect(dayDeduction(monday, clockOutOnly, context)).toMatchObject({ deduction: 0.5, status: 'HALF_ABSENT' });
   });
@@ -1666,7 +1666,7 @@ describe('dayDeduction - missingPunchCountsHalfAbsent policy', () => {
 
   it('no scans stays ABSENT 1 whatever the policy', () => {
     for (const value of [true, false]) {
-      const r = dayDeduction(monday, noScans, emptyContext({ missingPunchCountsHalfAbsent: value }));
+      const r = dayDeduction(monday, noScans, emptyContext({ missingPunchCountsAsHalfAbsent: value }));
       expect(r).toMatchObject({ deduction: 1, status: 'ABSENT' });
     }
   });
@@ -1675,7 +1675,7 @@ describe('dayDeduction - missingPunchCountsHalfAbsent policy', () => {
     const r = dayDeduction(
       monday,
       clockInOnly,
-      emptyContext({ missingPunchCountsHalfAbsent: false, fieldMovementCoverage: () => 'PENDING' }),
+      emptyContext({ missingPunchCountsAsHalfAbsent: false, fieldMovementCoverage: () => 'PENDING' }),
     );
     expect(r).toMatchObject({ deduction: 0.5, status: 'FIELD_MOVEMENT_PENDING' });
   });
@@ -1684,14 +1684,14 @@ describe('dayDeduction - missingPunchCountsHalfAbsent policy', () => {
     const r = dayDeduction(
       monday,
       clockOutOnly,
-      emptyContext({ missingPunchCountsHalfAbsent: false, fieldMovementCoverage: () => 'APPROVED' }),
+      emptyContext({ missingPunchCountsAsHalfAbsent: false, fieldMovementCoverage: () => 'APPROVED' }),
     );
     expect(r).toMatchObject({ deduction: 0, status: 'PRESENT', earlyDepartureBand: 'COVERED_APPROVED' });
   });
 
   it('policy false: early departure is not evaluated when clock-out is missing; both punches still are', () => {
     const context = emptyContext({
-      missingPunchCountsHalfAbsent: false,
+      missingPunchCountsAsHalfAbsent: false,
       earlyDepartureMode: 'ENFORCED',
     });
     const clockInEarly = dayInput(monday, { clockIn: '08:00', clockOut: null, scheduledEnd: '17:30' });
@@ -1706,7 +1706,7 @@ describe('dayDeduction - missingPunchCountsHalfAbsent policy', () => {
       year: 2026,
       contracts: [{ startDate: d(2020, 1, 1), endDate: null }],
       dailyLogsByDate: new Map([[dateToYyyyMmDd(monday), clockInOnly]]),
-      context: emptyContext({ missingPunchCountsHalfAbsent: false }),
+      context: emptyContext({ missingPunchCountsAsHalfAbsent: false }),
     });
     expect(summary.byDate.get(dateToYyyyMmDd(monday))).toMatchObject({ deduction: 0, status: 'PRESENT' });
   });

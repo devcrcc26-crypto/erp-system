@@ -24,13 +24,14 @@ import {
   type PolicyVersionRow,
 } from '../../../shared/policy/policy-reader.util';
 import { todayInAddisUtc } from '../../../shared/employment/separation-dates.util';
+import { parseAddisYyyyMmDd } from '../../../shared/utils/addis-calendar-date.util';
 import {
   AttendanceRecalcJobService,
   type AttendanceRecalcPreview,
 } from '../../attendance/application/services/attendance-recalc-job.service';
 
 /** Policy keys whose change rewrites stored attendance (background recalculation). */
-export const ATTENDANCE_RECALC_POLICY_KEYS: readonly PolicyKey[] = ['missingPunchCountsHalfAbsent'];
+export const ATTENDANCE_RECALC_POLICY_KEYS: readonly PolicyKey[] = ['missingPunchCountsAsHalfAbsent'];
 
 type Ctx = { companyId: string; userId: string };
 
@@ -68,6 +69,8 @@ export interface PolicyListItem {
   locked: boolean;
   /** Takes effect when saved (no effective month, no payroll impact). */
   immediate: boolean;
+  /** Versions start on any calendar day (not only the 1st of a month). */
+  dayLevelEffectiveFrom: boolean;
   defaultValue: unknown;
   currentValue: unknown;
   currentSource: 'DEFAULT' | 'SETTING';
@@ -77,7 +80,7 @@ export interface PolicyListItem {
 
 export interface SavePolicyInput {
   value: unknown;
-  /** YYYY-MM-01 */
+  /** YYYY-MM-01, or any YYYY-MM-DD for day-level keys (missingPunchCountsAsHalfAbsent). */
   effectiveFrom: string;
   reason: string;
   /** Required when the change reaches months that already have payroll runs. */
@@ -114,8 +117,10 @@ export class PolicySettingsService {
     items: PolicyListItem[];
   }> {
     const [rows, roles] = await Promise.all([this.rows(ctx.companyId), this.roleNames(ctx)]);
-    const currentMonth = policyMonthStart(todayInAddisUtc());
-    const current = resolvePolicyValues(rows, currentMonth);
+    const today = todayInAddisUtc();
+    const currentMonth = policyMonthStart(today);
+    const currentByMonth = resolvePolicyValues(rows, currentMonth);
+    const currentByDay = resolvePolicyValues(rows, today);
     const authorIds = [...new Set(rows.map((r) => r.createdById))];
     const authors = await this.prisma.user.findMany({
       where: { id: { in: authorIds } },
@@ -127,7 +132,11 @@ export class PolicySettingsService {
 
     const items = POLICY_DEFINITIONS.map((definition): PolicyListItem => {
       const keyRows = rows.filter((r) => r.key === definition.key);
-      const inForce = keyRows.some((r) => r.effectiveFrom.getTime() <= currentMonth.getTime());
+      // Day-level keys are in force from their exact day; all others from their month.
+      const dayLevel = definition.dayLevelEffectiveFrom ?? false;
+      const asOf = dayLevel ? today : currentMonth;
+      const current = dayLevel ? currentByDay : currentByMonth;
+      const inForce = keyRows.some((r) => r.effectiveFrom.getTime() <= asOf.getTime());
       const history = [...keyRows]
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
         .map((row) => {
@@ -145,7 +154,7 @@ export class PolicySettingsService {
           };
         });
       const scheduled = [...keyRows]
-        .filter((r) => r.effectiveFrom.getTime() > currentMonth.getTime())
+        .filter((r) => r.effectiveFrom.getTime() > asOf.getTime())
         .sort((a, b) => a.effectiveFrom.getTime() - b.effectiveFrom.getTime())
         .map((r) => ({ effectiveFrom: ymd(r.effectiveFrom), value: r.value }));
       return {
@@ -157,6 +166,7 @@ export class PolicySettingsService {
         informational: definition.informational ?? false,
         locked: definition.locked ?? false,
         immediate: definition.immediate ?? false,
+        dayLevelEffectiveFrom: dayLevel,
         defaultValue: POLICY_DEFAULTS[definition.key],
         currentValue: current[definition.key],
         currentSource: inForce ? 'SETTING' : 'DEFAULT',
@@ -178,15 +188,19 @@ export class PolicySettingsService {
     if (definition.immediate) {
       return { affectedRuns: [] };
     }
-    const effectiveFrom = this.parseEffectiveFrom(effectiveFromRaw);
+    const effectiveFrom = this.parseEffectiveFrom(effectiveFromRaw, definition);
     const affectedRuns = await this.affectedRuns(ctx.companyId, definition, effectiveFrom);
     if (!this.rewritesAttendance(definition)) {
       return { affectedRuns };
     }
-    const until = await this.nextVersionMonthIndex(ctx.companyId, definition.key, effectiveFrom);
+    const until = await this.nextVersionMonthIndex(ctx.companyId, definition, effectiveFrom);
     return {
       affectedRuns,
-      attendanceRecalc: await this.attendanceRecalcJobs.preview(ctx.companyId, effectiveFrom, until),
+      attendanceRecalc: await this.attendanceRecalcJobs.preview(
+        ctx.companyId,
+        policyMonthStart(effectiveFrom),
+        until,
+      ),
     };
   }
 
@@ -212,7 +226,7 @@ export class PolicySettingsService {
     // the latest version in a month wins (createdAt tie-break).
     const effectiveFrom = definition.immediate
       ? policyMonthStart(todayInAddisUtc())
-      : this.parseEffectiveFrom(input.effectiveFrom);
+      : this.parseEffectiveFrom(input.effectiveFrom, definition);
     const error = definition.validate(input.value);
     if (error) {
       throw new BadRequestException(`${definition.key}: ${error}`);
@@ -273,7 +287,7 @@ export class PolicySettingsService {
     );
 
     const jobId = this.rewritesAttendance(definition)
-      ? await this.startAttendanceRecalc(ctx, definition.key, effectiveFrom)
+      ? await this.startAttendanceRecalc(ctx, definition, effectiveFrom)
       : undefined;
 
     const list = await this.list(ctx);
@@ -293,37 +307,52 @@ export class PolicySettingsService {
    */
   private async startAttendanceRecalc(
     ctx: Ctx,
-    key: PolicyKey,
+    definition: PolicyDefinition,
     effectiveFrom: Date,
   ): Promise<string | undefined> {
     try {
-      const until = await this.nextVersionMonthIndex(ctx.companyId, key, effectiveFrom);
+      const until = await this.nextVersionMonthIndex(ctx.companyId, definition, effectiveFrom);
       const started = await this.attendanceRecalcJobs.enqueue({
         companyId: ctx.companyId,
         userId: ctx.userId,
-        policyKey: key,
-        fromMonthStart: effectiveFrom,
+        policyKey: definition.key,
+        fromMonthStart: policyMonthStart(effectiveFrom),
         untilMonthIndexExclusive: until,
       });
       return started?.jobId;
     } catch (error) {
       this.logger.error(
-        `[PolicySettings] ${key}: could not start attendance recalculation: ${error instanceof Error ? error.message : String(error)}`,
+        `[PolicySettings] ${definition.key}: could not start attendance recalculation: ${error instanceof Error ? error.message : String(error)}`,
       );
       return undefined;
     }
   }
 
-  /** Month index of the next later saved version of a key (Infinity when none). */
-  private async nextVersionMonthIndex(companyId: string, key: PolicyKey, effectiveFrom: Date): Promise<number> {
+  /**
+   * Exclusive month index up to which this version governs attendance (Infinity
+   * when no later version exists). A later day-level version that starts mid-month
+   * leaves the first days of its own month under this version, so that month is
+   * still included.
+   */
+  private async nextVersionMonthIndex(
+    companyId: string,
+    definition: PolicyDefinition,
+    effectiveFrom: Date,
+  ): Promise<number> {
     const nextVersion = await this.prisma.policySetting.findFirst({
-      where: { companyId, key, effectiveFrom: { gt: effectiveFrom } },
+      where: { companyId, key: definition.key, effectiveFrom: { gt: effectiveFrom } },
       orderBy: { effectiveFrom: 'asc' },
       select: { effectiveFrom: true },
     });
-    return nextVersion
-      ? monthIndex(nextVersion.effectiveFrom.getUTCFullYear(), nextVersion.effectiveFrom.getUTCMonth() + 1)
-      : Number.POSITIVE_INFINITY;
+    if (!nextVersion) {
+      return Number.POSITIVE_INFINITY;
+    }
+    const index = monthIndex(
+      nextVersion.effectiveFrom.getUTCFullYear(),
+      nextVersion.effectiveFrom.getUTCMonth() + 1,
+    );
+    const startsMidMonth = nextVersion.effectiveFrom.getUTCDate() !== 1;
+    return definition.dayLevelEffectiveFrom && startsMidMonth ? index + 1 : index;
   }
 
   private canEdit(roles: readonly string[]): boolean {
@@ -369,7 +398,21 @@ export class PolicySettingsService {
     return definition;
   }
 
-  private parseEffectiveFrom(raw: string): Date {
+  /**
+   * Parses the effective date. Day-level keys accept any real calendar day
+   * (YYYY-MM-DD, Africa/Addis_Ababa calendar); all others must be the 1st of a month.
+   */
+  private parseEffectiveFrom(raw: string, definition?: PolicyDefinition): Date {
+    if (definition?.dayLevelEffectiveFrom) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(raw ?? '')) {
+        throw new BadRequestException('effectiveFrom must be a calendar date (YYYY-MM-DD)');
+      }
+      try {
+        return parseAddisYyyyMmDd(raw);
+      } catch {
+        throw new BadRequestException('effectiveFrom is not a valid calendar date');
+      }
+    }
     const match = /^(\d{4})-(\d{2})-01$/.exec(raw ?? '');
     if (!match) {
       throw new BadRequestException('effectiveFrom must be the first day of a month (YYYY-MM-01)');
@@ -392,15 +435,8 @@ export class PolicySettingsService {
     effectiveFrom: Date,
   ): Promise<AffectedRun[]> {
     if (definition.informational) return [];
-    const nextVersion = await this.prisma.policySetting.findFirst({
-      where: { companyId, key: definition.key, effectiveFrom: { gt: effectiveFrom } },
-      orderBy: { effectiveFrom: 'asc' },
-      select: { effectiveFrom: true },
-    });
     const from = monthIndex(effectiveFrom.getUTCFullYear(), effectiveFrom.getUTCMonth() + 1);
-    const until = nextVersion
-      ? monthIndex(nextVersion.effectiveFrom.getUTCFullYear(), nextVersion.effectiveFrom.getUTCMonth() + 1)
-      : Number.POSITIVE_INFINITY;
+    const until = await this.nextVersionMonthIndex(companyId, definition, effectiveFrom);
     const runs = await this.prisma.payrollRun.findMany({
       where: {
         companyId,

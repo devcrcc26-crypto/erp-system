@@ -46,6 +46,8 @@ export interface PolicyItem {
   locked: boolean;
   /** Takes effect when saved (no effective month). */
   immediate?: boolean;
+  /** Effective date is any calendar day (Addis Ababa), not a month start. */
+  dayLevelEffectiveFrom?: boolean;
   defaultValue: unknown;
   currentValue: unknown;
   currentSource: 'DEFAULT' | 'SETTING';
@@ -75,6 +77,10 @@ export interface AttendanceRecalcPreview {
   lockedMonths: number;
   /** YYYY-MM labels of the open months, oldest first. */
   monthLabels: string[];
+  /** Distinct employees with attendance in the open and locked months. */
+  employeeCount: number;
+  /** First affected month (YYYY-MM). */
+  fromMonthLabel: string;
 }
 
 export interface PolicyPreviewResult {
