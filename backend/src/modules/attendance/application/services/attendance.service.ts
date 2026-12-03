@@ -60,6 +60,7 @@ import {
 } from '../../../approvals/application/ports/approval-decision.listener';
 import { ApprovalDecisionRegistry } from '../../../approvals/application/services/approval-decision-registry.service';
 import { ApprovalsService } from '../../../approvals/application/services/approvals.service';
+import { AuditService } from '../../../audit/application/services/audit.service';
 import { BackdatingPolicyService } from '../../../hr-shared/application/services/backdating-policy.service';
 import { HrApprovalChainService } from '../../../hr-shared/application/services/hr-approval-chain.service';
 import { OnBehalfService } from '../../../on-behalf/on-behalf.service';
@@ -550,6 +551,7 @@ export class AttendanceService
     private readonly onBehalfService: OnBehalfService,
     private readonly dayCoverage: DayCoverageService,
     private readonly backdatingPolicy: BackdatingPolicyService,
+    private readonly auditService: AuditService,
   ) {}
 
   onModuleInit(): void {
@@ -2998,6 +3000,22 @@ export class AttendanceService
       include: { importBatch: true },
     });
 
+    await this.auditService.create({
+      userId,
+      companyId,
+      module: 'attendance',
+      action: 'APPROVE',
+      recordType: 'AttendanceMonthlyApproval',
+      recordId: monthlyApprovalId,
+      recordReference: `${approval.month}/${approval.year}`,
+      beforeValue: { status: approval.status },
+      afterValue: {
+        status: 'APPROVED',
+        month: approval.month,
+        year: approval.year,
+      },
+    });
+
     await this.sendAttendanceApprovalNotifications(updated, companyId, userId);
 
     return {
@@ -3038,6 +3056,23 @@ export class AttendanceService
         unlockReason: dto.unlockReason,
         attendanceRecalcStale: false,
       } as Prisma.AttendanceMonthlyApprovalUpdateInput,
+    });
+
+    await this.auditService.create({
+      userId,
+      companyId,
+      module: 'attendance',
+      action: 'UNLOCK',
+      recordType: 'AttendanceMonthlyApproval',
+      recordId: dto.monthlyApprovalId,
+      recordReference: `${approval.month}/${approval.year}`,
+      beforeValue: { status: approval.status },
+      afterValue: {
+        status: 'UNLOCKED',
+        month: approval.month,
+        year: approval.year,
+        unlockReason: dto.unlockReason,
+      },
     });
 
     // Apply any site/WFH/leave approvals that could not run while locked.
@@ -3135,6 +3170,13 @@ export class AttendanceService
       companyId: dailyLog.record.companyId,
     });
 
+    await this.recalculateAttendanceRecord(
+      dailyLog.record.employeeId,
+      dailyLog.record.companyId,
+      dailyLog.record.month,
+      dailyLog.record.year,
+    );
+
     const flaggedCount = await this.prisma.attendanceDailyLog.count({
       where: {
         attendanceRecordId: dailyLog.attendanceRecordId,
@@ -3153,7 +3195,46 @@ export class AttendanceService
       data: { flaggedDays: flaggedCount, resolvedDays: resolvedCount },
     });
 
+    await this.auditService.create({
+      userId,
+      companyId,
+      module: 'attendance',
+      action: 'CORRECT',
+      recordType: 'AttendanceDailyLog',
+      recordId: dto.dailyLogId,
+      recordReference: `${dailyLog.record.employeeId} ${dailyLog.record.month}/${dailyLog.record.year}`,
+      beforeValue: {
+        clockInLocal: dailyLog.correctedClockInLocal ?? dailyLog.clockInLocal,
+        clockOutLocal:
+          dailyLog.correctedClockOutLocal ?? dailyLog.clockOutLocal,
+      },
+      afterValue: {
+        clockInLocal:
+          dto.correctedClockInLocal ??
+          dailyLog.correctedClockInLocal ??
+          dailyLog.clockInLocal,
+        clockOutLocal:
+          dto.correctedClockOutLocal ??
+          dailyLog.correctedClockOutLocal ??
+          dailyLog.clockOutLocal,
+        correctionNote: dto.correctionNote,
+      },
+    });
+
     return updatedLog;
+  }
+
+  /**
+   * Full month recalculation of paid/absent days for one employee. Public entry point
+   * for services that change attendance inputs (e.g. recording flows).
+   */
+  async recalculateEmployeeMonth(
+    employeeId: string,
+    companyId: string,
+    month: number,
+    year: number,
+  ): Promise<void> {
+    await this.recalculateAttendanceRecord(employeeId, companyId, month, year);
   }
 
   /**

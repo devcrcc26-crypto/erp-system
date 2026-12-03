@@ -214,6 +214,16 @@ export function useCanCreatePurchaseRequest(): boolean {
   return useAuthStore((state) => state.capabilities.canCreatePurchaseRequest);
 }
 
+/** True when the session can view attendance (attendance.view). */
+export function useCanViewAttendance(): boolean {
+  return useAuthStore((state) => state.capabilities.canViewAttendance ?? false);
+}
+
+/** True when the session can correct attendance and manage approvals (attendance.edit). */
+export function useCanEditAttendance(): boolean {
+  return useAuthStore((state) => state.capabilities.canEditAttendance ?? false);
+}
+
 /** True when the session can list and manage users. */
 export function useCanManageUsers(): boolean {
   return useAuthStore((state) => state.capabilities.canManageUsers);

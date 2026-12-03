@@ -211,6 +211,7 @@ function buildAttendance() {
         actorKind: 'EMPLOYEE_SELF',
       })),
     } as never,
+    { create: jest.fn() } as never,
   );
   return { service, onBehalf, prisma, created, audits };
 }

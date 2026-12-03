@@ -90,6 +90,7 @@ export class SessionCapabilitiesService {
       'flight',
       'business-trip',
       'purchase-request',
+      'attendance',
       'payroll',
       PAYROLL_OVERSIGHT_MODULE,
       CONTRACT_SALARY_MODULE,
@@ -125,6 +126,7 @@ export class SessionCapabilitiesService {
     const flight = permissionMap.flight;
     const businessTrip = permissionMap['business-trip'];
     const purchaseRequest = permissionMap['purchase-request'];
+    const attendance = permissionMap.attendance;
     const payroll = permissionMap.payroll;
     const announcements = permissionMap.announcements;
     const schedule = permissionMap.schedule;
@@ -171,6 +173,8 @@ export class SessionCapabilitiesService {
       canManageBusinessTrip: businessTrip.canEdit,
       canViewPurchaseRequest: purchaseRequest.canView,
       canCreatePurchaseRequest: purchaseRequest.canCreate,
+      canViewAttendance: attendance.canView,
+      canEditAttendance: attendance.canEdit,
       modulesProjectManagementEnabled: pmModuleEnabled,
       isSystemAdministrator: systemAdministrator,
       hasDirectReports: directReports,

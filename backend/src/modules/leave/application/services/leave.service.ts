@@ -61,6 +61,18 @@ import {
   SubmitLeaveRequestDto,
   UpdateLeaveRequestDto,
 } from '../dtos/leave.dtos';
+import type {
+  AttendanceReviewBalanceImpact,
+  AttendanceReviewBalanceSnapshot,
+  AttendanceReviewBalanceYearImpact,
+  AttendanceReviewDayPortion,
+  AttendanceReviewLeaveResult,
+  CancelApprovedFromAttendanceReviewInput,
+  CreateApprovedFromAttendanceReviewInput,
+  PreviewAttendanceReviewBalanceInput,
+  UpdateApprovedFromAttendanceReviewInput,
+  UpdateApprovedFromAttendanceReviewResult,
+} from '../dtos/leave-attendance-review.types';
 import { LeaveBalanceService } from './leave-balance.service';
 import { LeaveLedgerService } from '../../../leave-policy/application/services/leave-ledger.service';
 import {
@@ -73,6 +85,9 @@ export {
   leaveTypeAffectsBalance,
   resolveBalanceLeaveType,
 } from './leave-balance-rules';
+
+/** `leave_request.source` value for leave recorded by HR from an attendance review. */
+const ATTENDANCE_REVIEW_SOURCE = 'ATTENDANCE_REVIEW';
 
 type UploadedFile = {
   originalname: string;
@@ -244,57 +259,13 @@ export class LeaveService
       companyId,
     );
 
-    if (
-      dto.leaveType === LeaveType.MATERNITY ||
-      dto.leaveType === LeaveType.PATERNITY ||
-      dto.leaveType === LeaveType.SICK
-    ) {
-      const employee = await this.prisma.user.findFirst({
-        where: { id: employeeId, companyId, deletedAt: null },
-        select: {
-          gender: true,
-          leavePolicyId: true,
-          leavePolicy: {
-            select: {
-              rules: {
-                where: { leaveType: dto.leaveType },
-                select: { requiresReceipt: true },
-                take: 1,
-              },
-            },
-          },
-        },
-      });
-      if (!employee) {
-        throw new NotFoundException('Employee not found in this company');
-      }
-      if (
-        dto.leaveType === LeaveType.MATERNITY &&
-        employee.gender !== Gender.FEMALE
-      ) {
-        throw new BadRequestException(
-          'Maternity leave is only available for female employees',
-        );
-      }
-      if (
-        dto.leaveType === LeaveType.PATERNITY &&
-        employee.gender !== Gender.MALE
-      ) {
-        throw new BadRequestException(
-          'Paternity leave is only available for male employees',
-        );
-      }
-      if (dto.leaveType === LeaveType.SICK) {
-        const requiresReceipt = Boolean(
-          employee.leavePolicy?.rules[0]?.requiresReceipt,
-        );
-        if (requiresReceipt && files.length === 0) {
-          throw new BadRequestException(
-            'A medical certificate is required for sick leave',
-          );
-        }
-      }
-    }
+    await this.assertLeaveTypeEligibility({
+      employeeId,
+      companyId,
+      leaveType: dto.leaveType,
+      hasFiles: files.length > 0,
+      warnOnlySickCertificate: false,
+    });
 
     const resolved = await this.workScheduleService.calculateLeaveDays(
       employeeId,
@@ -815,6 +786,713 @@ export class LeaveService
         leave.periods,
       );
     }
+  }
+
+  /**
+   * Records APPROVED leave on behalf of an employee from an HR attendance review.
+   * No approval workflow, approver notification, on-behalf audit or attendance
+   * recalculation happens here - the orchestrator owns those steps.
+   */
+  async createApprovedFromAttendanceReview(
+    input: CreateApprovedFromAttendanceReviewInput,
+  ): Promise<AttendanceReviewLeaveResult> {
+    const employee = await this.prisma.user.findFirst({
+      where: activeOnly({ id: input.employeeId, companyId: input.companyId }),
+      select: { id: true },
+    });
+    if (!employee) {
+      throw new NotFoundException('Employee not found in this company');
+    }
+    return this.executeCreateApprovedFromAttendanceReview(input);
+  }
+
+  /**
+   * Cancels an APPROVED leave that was recorded from an attendance review and
+   * reverses its USED ledger entries. Attendance is not recalculated here.
+   * The reason is logged (leave_request has no cancellation-reason column).
+   */
+  async cancelApprovedFromAttendanceReview(
+    input: CancelApprovedFromAttendanceReviewInput,
+  ): Promise<void> {
+    const leave = await this.loadAttendanceReviewLeave(
+      input.leaveId,
+      input.companyId,
+    );
+    const now = new Date();
+    // Status-guarded update so concurrent cancels cannot double-reverse.
+    const updated = await this.prisma.leaveRequest.updateMany({
+      where: {
+        id: leave.id,
+        companyId: input.companyId,
+        status: LeaveRequestStatus.APPROVED,
+        source: ATTENDANCE_REVIEW_SOURCE,
+        deletedAt: null,
+      },
+      data: {
+        status: LeaveRequestStatus.CANCELLED,
+        completedAt: now,
+        updatedBy: input.actorUserId,
+      },
+    });
+    if (updated.count === 0) {
+      throw new BadRequestException(
+        'Leave request is no longer approved and cannot be cancelled',
+      );
+    }
+    await this.leaveLedger.reverseLeaveUsed(leave.id, input.actorUserId);
+    this.logger.log(
+      `Attendance-review leave ${leave.requestNumber} cancelled by ${input.actorUserId}: ${input.reason.trim()}`,
+    );
+  }
+
+  /**
+   * Edits an attendance-review leave. The ledger dedupes USED entries per leave
+   * id, so the edit cancels the old leave (reversing its ledger) and records a
+   * replacement leave with a new id. Existing attachments move to the
+   * replacement. If the replacement cannot be created, the previous leave is
+   * restored as a fresh APPROVED leave so the employee is never left uncovered.
+   */
+  async updateApprovedFromAttendanceReview(
+    input: UpdateApprovedFromAttendanceReviewInput,
+  ): Promise<UpdateApprovedFromAttendanceReviewResult> {
+    const previous = await this.loadAttendanceReviewLeave(
+      input.leaveId,
+      input.companyId,
+    );
+    const newFiles = this.usableAttendanceReviewFiles(input.files);
+    const existingDocuments = await this.prisma.leaveRequestDocument.count({
+      where: { leaveRequestId: previous.id },
+    });
+
+    // Pre-flight checks that do not depend on the old leave being reversed.
+    await this.assertLeaveTypeEligibility({
+      employeeId: previous.employeeId,
+      companyId: input.companyId,
+      leaveType: input.leaveType,
+      hasFiles: newFiles.length > 0 || existingDocuments > 0,
+      warnOnlySickCertificate: input.warnOnlySickCertificate === true,
+    });
+    const plan = await this.buildAttendanceReviewPlan(
+      previous.employeeId,
+      input.companyId,
+      input.dates,
+      input.dayPortion,
+    );
+    this.assertAttendanceReviewFilesAllowed(newFiles);
+
+    const balanceBefore = await this.attendanceReviewBalanceSnapshot(
+      previous.employeeId,
+      input.companyId,
+      input.leaveType,
+      plan.firstDate,
+    );
+
+    await this.cancelApprovedFromAttendanceReview({
+      leaveId: previous.id,
+      companyId: input.companyId,
+      actorUserId: input.actorUserId,
+      reason: `Edited: ${input.reason.trim()}`,
+    });
+
+    let created: AttendanceReviewLeaveResult;
+    try {
+      created = await this.executeCreateApprovedFromAttendanceReview(
+        {
+          employeeId: previous.employeeId,
+          companyId: input.companyId,
+          actorUserId: input.actorUserId,
+          leaveType: input.leaveType,
+          dates: input.dates,
+          dayPortion: input.dayPortion,
+          reason: input.reason,
+          files: newFiles,
+          warnOnlySickCertificate: input.warnOnlySickCertificate,
+        },
+        previous.id,
+      );
+    } catch (error: unknown) {
+      await this.restoreCancelledAttendanceReviewLeave(
+        previous,
+        input.companyId,
+        input.actorUserId,
+      );
+      throw error;
+    }
+
+    const balanceAfter = await this.attendanceReviewBalanceSnapshot(
+      previous.employeeId,
+      input.companyId,
+      input.leaveType,
+      plan.firstDate,
+    );
+    return {
+      ...created,
+      previousLeaveId: previous.id,
+      balanceBefore,
+      balanceAfter,
+    };
+  }
+
+  /**
+   * Previews how recording leave on the given dates would change the employee's
+   * remaining balance (per leave year touched). Read-only.
+   */
+  async previewAttendanceReviewBalanceImpact(
+    input: PreviewAttendanceReviewBalanceInput,
+  ): Promise<AttendanceReviewBalanceImpact> {
+    const plan = await this.buildAttendanceReviewPlan(
+      input.employeeId,
+      input.companyId,
+      input.dates,
+      input.dayPortion,
+    );
+    const balanceLeaveType = resolveBalanceLeaveType(input.leaveType);
+    const affectsBalance = leaveTypeAffectsBalance(input.leaveType);
+    const years: AttendanceReviewBalanceYearImpact[] = [];
+    if (affectsBalance) {
+      for (const charge of plan.yearCharges) {
+        const balance = await this.leaveBalanceService.getLeaveBalance(
+          input.employeeId,
+          input.companyId,
+          balanceLeaveType,
+          charge.year.start,
+        );
+        years.push({
+          year: balance.year,
+          leaveYearStart: balance.leaveYearStart,
+          leaveYearEnd: balance.leaveYearEnd,
+          requestedDays: charge.days,
+          remainingBefore: balance.remaining,
+          remainingAfter:
+            Math.round((balance.remaining - charge.days) * 10) / 10,
+        });
+      }
+    }
+    return {
+      balanceLeaveType,
+      affectsBalance,
+      days: plan.resolved.days,
+      years,
+    };
+  }
+
+  /**
+   * Gender / certificate rules shared by submit and attendance-review recording.
+   * Returns warnings (only when the sick certificate rule is warn-only).
+   */
+  private async assertLeaveTypeEligibility(params: {
+    employeeId: string;
+    companyId: string;
+    leaveType: LeaveType;
+    hasFiles: boolean;
+    warnOnlySickCertificate: boolean;
+  }): Promise<string[]> {
+    const warnings: string[] = [];
+    const { leaveType } = params;
+    if (
+      leaveType !== LeaveType.MATERNITY &&
+      leaveType !== LeaveType.PATERNITY &&
+      leaveType !== LeaveType.SICK
+    ) {
+      return warnings;
+    }
+    const employee = await this.prisma.user.findFirst({
+      where: {
+        id: params.employeeId,
+        companyId: params.companyId,
+        deletedAt: null,
+      },
+      select: {
+        gender: true,
+        leavePolicyId: true,
+        leavePolicy: {
+          select: {
+            rules: {
+              where: { leaveType },
+              select: { requiresReceipt: true },
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+    if (!employee) {
+      throw new NotFoundException('Employee not found in this company');
+    }
+    if (leaveType === LeaveType.MATERNITY && employee.gender !== Gender.FEMALE) {
+      throw new BadRequestException(
+        'Maternity leave is only available for female employees',
+      );
+    }
+    if (leaveType === LeaveType.PATERNITY && employee.gender !== Gender.MALE) {
+      throw new BadRequestException(
+        'Paternity leave is only available for male employees',
+      );
+    }
+    if (leaveType === LeaveType.SICK) {
+      const requiresReceipt = Boolean(
+        employee.leavePolicy?.rules[0]?.requiresReceipt,
+      );
+      if (requiresReceipt && !params.hasFiles) {
+        const message = 'A medical certificate is required for sick leave';
+        if (params.warnOnlySickCertificate) {
+          warnings.push(message);
+        } else {
+          throw new BadRequestException(message);
+        }
+      }
+    }
+    return warnings;
+  }
+
+  /**
+   * Validates dates, computes leave days (one single-day period per date),
+   * checks the employment window and splits charges by leave year. No writes.
+   */
+  private async buildAttendanceReviewPlan(
+    employeeId: string,
+    companyId: string,
+    dates: Date[],
+    dayPortion: AttendanceReviewDayPortion,
+  ): Promise<{
+    resolved: Awaited<ReturnType<WorkScheduleService['calculateLeaveDays']>>;
+    yearCharges: Awaited<
+      ReturnType<LeaveBalanceService['chargeDaysByLeaveYear']>
+    >;
+    firstDate: Date;
+  }> {
+    if (!Array.isArray(dates) || dates.length === 0) {
+      throw new BadRequestException('At least one date is required');
+    }
+    const keys = dates.map((date) => {
+      if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+        throw new BadRequestException('Invalid leave date');
+      }
+      return formatDateOnly(date);
+    });
+    if (new Set(keys).size !== keys.length) {
+      throw new BadRequestException('Duplicate leave dates are not allowed');
+    }
+    const sortedKeys = [...keys].sort();
+    const resolved = await this.workScheduleService.calculateLeaveDays(
+      employeeId,
+      companyId,
+      sortedKeys.map((key) => ({
+        startDate: key,
+        endDate: key,
+        dayPortion,
+      })),
+    );
+    if (!(resolved.days > 0)) {
+      throw new BadRequestException(
+        'The selected dates contain no chargeable leave days',
+      );
+    }
+    const dateObjects = sortedKeys.map((key) => this.parseDateOnly(key));
+    await assertWithinEmploymentWindow(this.prisma, employeeId, dateObjects);
+    const yearCharges = await this.leaveBalanceService.chargeDaysByLeaveYear(
+      employeeId,
+      companyId,
+      resolved.breakdown,
+    );
+    return { resolved, yearCharges, firstDate: dateObjects[0] };
+  }
+
+  /**
+   * Creates the APPROVED attendance-review leave. `replacesLeaveId` is set by
+   * edit so attachments move from the cancelled leave to the replacement.
+   */
+  private async executeCreateApprovedFromAttendanceReview(
+    input: CreateApprovedFromAttendanceReviewInput,
+    replacesLeaveId?: string,
+  ): Promise<AttendanceReviewLeaveResult> {
+    const files = this.usableAttendanceReviewFiles(input.files);
+    this.assertAttendanceReviewFilesAllowed(files);
+
+    let hasFiles = files.length > 0;
+    if (!hasFiles && replacesLeaveId) {
+      hasFiles =
+        (await this.prisma.leaveRequestDocument.count({
+          where: { leaveRequestId: replacesLeaveId },
+        })) > 0;
+    }
+    const warnings = await this.assertLeaveTypeEligibility({
+      employeeId: input.employeeId,
+      companyId: input.companyId,
+      leaveType: input.leaveType,
+      hasFiles,
+      warnOnlySickCertificate: input.warnOnlySickCertificate === true,
+    });
+
+    const { resolved, yearCharges } = await this.buildAttendanceReviewPlan(
+      input.employeeId,
+      input.companyId,
+      input.dates,
+      input.dayPortion,
+    );
+
+    // Day coverage mirrors submit: full days vs half days.
+    const halfDayKeys = new Set<string>();
+    for (const period of resolved.periodRows) {
+      if (period.dayPortion !== 'FULL') {
+        for (const day of eachDay(period.startDate, period.endDate)) {
+          halfDayKeys.add(coverDateKey(day.date));
+        }
+      }
+    }
+    const leaveDays = resolved.breakdown
+      .filter((day) => day.weight > 0)
+      .map((day) => ({
+        date: day.date,
+        halfDay: halfDayKeys.has(coverDateKey(day.date)),
+      }));
+    await this.dayCoverage.assertUncovered(
+      input.companyId,
+      input.employeeId,
+      leaveDays.filter((day) => !day.halfDay),
+      ['LEAVE', 'SITE_ASSIGNMENT', 'WORK_FROM_HOME', 'FIELD_MOVEMENT'],
+    );
+    await this.dayCoverage.assertUncovered(
+      input.companyId,
+      input.employeeId,
+      leaveDays.filter((day) => day.halfDay),
+      ['SITE_ASSIGNMENT', 'WORK_FROM_HOME', 'FIELD_MOVEMENT'],
+    );
+
+    if (leaveTypeAffectsBalance(input.leaveType)) {
+      for (const charge of yearCharges) {
+        await this.leaveBalanceService.ensureBalance(
+          input.employeeId,
+          charge.year.label,
+          input.companyId,
+        );
+      }
+      await this.leaveBalanceService.assertSufficientBalanceForCharges(
+        input.employeeId,
+        input.companyId,
+        input.leaveType,
+        yearCharges,
+      );
+    }
+
+    const persisted = await this.persistApprovedAttendanceReviewLeave({
+      employeeId: input.employeeId,
+      companyId: input.companyId,
+      actorUserId: input.actorUserId,
+      leaveType: input.leaveType,
+      startDate: resolved.startDate,
+      endDate: resolved.endDate,
+      days: resolved.days,
+      reason: input.reason.trim() || null,
+      periodRows: resolved.periodRows,
+      files,
+      inheritDocumentsFromLeaveId: replacesLeaveId,
+    });
+    return {
+      leaveId: persisted.leaveId,
+      requestNumber: persisted.requestNumber,
+      days: resolved.days,
+      warnings,
+    };
+  }
+
+  /**
+   * Writes the leave (APPROVED, source ATTENDANCE_REVIEW, no approval request),
+   * attaches files and records the USED ledger entries. If anything after the
+   * row insert fails, the row is cancelled/soft-deleted and the ledger reversed.
+   */
+  private async persistApprovedAttendanceReviewLeave(params: {
+    employeeId: string;
+    companyId: string;
+    actorUserId: string;
+    leaveType: LeaveType;
+    startDate: Date;
+    endDate: Date;
+    days: number;
+    reason: string | null;
+    periodRows: ReadonlyArray<{
+      startDate: Date;
+      endDate: Date;
+      days: number;
+      dayPortion: AttendanceReviewDayPortion;
+    }>;
+    files: UploadedFile[];
+    inheritDocumentsFromLeaveId?: string;
+  }): Promise<{ leaveId: string; requestNumber: string }> {
+    const leaveId = randomUUID();
+    const requestNumber = await this.nextLeaveRequestNumber();
+    const now = new Date();
+    await this.prisma.leaveRequest.create({
+      data: {
+        id: leaveId,
+        companyId: params.companyId,
+        requestNumber,
+        employeeId: params.employeeId,
+        leaveType: params.leaveType,
+        startDate: params.startDate,
+        endDate: params.endDate,
+        days: new Prisma.Decimal(params.days),
+        reason: params.reason,
+        status: LeaveRequestStatus.APPROVED,
+        source: ATTENDANCE_REVIEW_SOURCE,
+        submittedAt: now,
+        completedAt: now,
+        createdBy: params.actorUserId,
+        updatedBy: params.actorUserId,
+        periods: {
+          create: params.periodRows.map((period) => ({
+            id: randomUUID(),
+            startDate: period.startDate,
+            endDate: period.endDate,
+            days: new Prisma.Decimal(period.days),
+            dayPortion: period.dayPortion,
+          })),
+        },
+      },
+    });
+
+    try {
+      if (params.inheritDocumentsFromLeaveId) {
+        await this.moveLeaveDocuments(
+          params.inheritDocumentsFromLeaveId,
+          leaveId,
+          params.companyId,
+        );
+      }
+      if (params.files.length > 0) {
+        await this.attachFiles(
+          leaveId,
+          params.companyId,
+          params.actorUserId,
+          params.files,
+        );
+      }
+      await this.leaveLedger.recordLeaveUsed(leaveId);
+    } catch (error: unknown) {
+      this.logger.error(
+        `Attendance-review leave ${requestNumber} failed after insert; rolling back`,
+        error instanceof Error ? error.message : String(error),
+      );
+      await this.prisma.leaveRequest.update({
+        where: { id: leaveId },
+        data: {
+          status: LeaveRequestStatus.CANCELLED,
+          deletedAt: new Date(),
+          deletedBy: params.actorUserId,
+          updatedBy: params.actorUserId,
+        },
+      });
+      await this.leaveLedger.reverseLeaveUsed(leaveId, params.actorUserId);
+      if (params.inheritDocumentsFromLeaveId) {
+        // Give inherited attachments back so the previous leave keeps them.
+        await this.moveLeaveDocuments(
+          leaveId,
+          params.inheritDocumentsFromLeaveId,
+          params.companyId,
+        ).catch((moveError: unknown) => {
+          this.logger.error(
+            `Could not return attachments to leave ${params.inheritDocumentsFromLeaveId}`,
+            moveError instanceof Error ? moveError.message : String(moveError),
+          );
+        });
+      }
+      throw error;
+    }
+
+    this.logger.log(`Attendance-review leave ${requestNumber} recorded`);
+    return { leaveId, requestNumber };
+  }
+
+  /**
+   * Moves attachments (and the attachment folder) from one leave to another.
+   */
+  private async moveLeaveDocuments(
+    fromLeaveId: string,
+    toLeaveId: string,
+    companyId: string,
+  ): Promise<void> {
+    const from = await this.prisma.leaveRequest.findFirst({
+      where: { id: fromLeaveId, companyId },
+      select: { attachmentFolderId: true },
+    });
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      await tx.leaveRequestDocument.updateMany({
+        where: { leaveRequestId: fromLeaveId },
+        data: { leaveRequestId: toLeaveId },
+      });
+      if (from?.attachmentFolderId) {
+        await tx.leaveRequest.update({
+          where: { id: toLeaveId },
+          data: { attachmentFolderId: from.attachmentFolderId },
+        });
+      }
+    });
+  }
+
+  /**
+   * Recreates a just-cancelled attendance-review leave when its replacement
+   * could not be created. Best effort: failures are logged, never thrown, so the
+   * original error reaches the caller.
+   */
+  private async restoreCancelledAttendanceReviewLeave(
+    previous: {
+      id: string;
+      employeeId: string;
+      leaveType: LeaveType;
+      startDate: Date | null;
+      endDate: Date | null;
+      days: Prisma.Decimal | null;
+      reason: string | null;
+      periods: Array<{
+        startDate: Date;
+        endDate: Date;
+        days: Prisma.Decimal;
+        dayPortion: AttendanceReviewDayPortion;
+      }>;
+    },
+    companyId: string,
+    actorUserId: string,
+  ): Promise<void> {
+    try {
+      const startDate = previous.startDate ?? previous.periods[0]?.startDate;
+      const endDate = previous.endDate ?? previous.periods[0]?.endDate;
+      if (!startDate || !endDate) {
+        throw new Error('Previous leave has no dates to restore');
+      }
+      await this.persistApprovedAttendanceReviewLeave({
+        employeeId: previous.employeeId,
+        companyId,
+        actorUserId,
+        leaveType: previous.leaveType,
+        startDate,
+        endDate,
+        days: Number(previous.days ?? 0),
+        reason: previous.reason,
+        periodRows: previous.periods.map((period) => ({
+          startDate: period.startDate,
+          endDate: period.endDate,
+          days: Number(period.days),
+          dayPortion: period.dayPortion,
+        })),
+        files: [],
+        inheritDocumentsFromLeaveId: previous.id,
+      });
+    } catch (restoreError: unknown) {
+      this.logger.error(
+        `Failed to restore attendance-review leave ${previous.id} after a failed edit`,
+        restoreError instanceof Error
+          ? restoreError.message
+          : String(restoreError),
+      );
+    }
+  }
+
+  /**
+   * Loads an APPROVED, ATTENDANCE_REVIEW-sourced leave for the company.
+   */
+  private async loadAttendanceReviewLeave(
+    leaveId: string,
+    companyId: string,
+  ): Promise<{
+    id: string;
+    requestNumber: string;
+    employeeId: string;
+    leaveType: LeaveType;
+    startDate: Date | null;
+    endDate: Date | null;
+    days: Prisma.Decimal | null;
+    reason: string | null;
+    periods: Array<{
+      startDate: Date;
+      endDate: Date;
+      days: Prisma.Decimal;
+      dayPortion: AttendanceReviewDayPortion;
+    }>;
+  }> {
+    const leave = await this.prisma.leaveRequest.findFirst({
+      where: activeOnly({ id: leaveId, companyId }),
+      select: {
+        id: true,
+        requestNumber: true,
+        employeeId: true,
+        leaveType: true,
+        startDate: true,
+        endDate: true,
+        days: true,
+        reason: true,
+        status: true,
+        source: true,
+        periods: {
+          select: {
+            startDate: true,
+            endDate: true,
+            days: true,
+            dayPortion: true,
+          },
+          orderBy: { startDate: 'asc' },
+        },
+      },
+    });
+    if (!leave) {
+      throw new NotFoundException('Leave request not found');
+    }
+    if (leave.source !== ATTENDANCE_REVIEW_SOURCE) {
+      throw new BadRequestException(
+        'Only leave recorded from an attendance review can be changed here',
+      );
+    }
+    if (leave.status !== LeaveRequestStatus.APPROVED) {
+      throw new BadRequestException('Only approved leave can be changed here');
+    }
+    return leave;
+  }
+
+  /** Drops empty file entries so they are neither validated nor stored. */
+  private usableAttendanceReviewFiles(
+    files: UploadedFile[] | undefined,
+  ): UploadedFile[] {
+    return (files ?? []).filter((file) => Boolean(file?.buffer?.length));
+  }
+
+  /** Rejects disallowed mime types before any row is written. */
+  private assertAttendanceReviewFilesAllowed(files: UploadedFile[]): void {
+    for (const file of files) {
+      if (!ALLOWED_UPLOAD_MIME_TYPES.has(file.mimetype)) {
+        throw new BadRequestException(
+          `File type not allowed: ${file.mimetype}`,
+        );
+      }
+    }
+  }
+
+  /** Balance of the (balance-bucket) leave type for the leave year of `date`. */
+  private async attendanceReviewBalanceSnapshot(
+    employeeId: string,
+    companyId: string,
+    leaveType: LeaveType,
+    date: Date,
+  ): Promise<AttendanceReviewBalanceSnapshot | null> {
+    if (!leaveTypeAffectsBalance(leaveType)) {
+      return null;
+    }
+    const balanceLeaveType = resolveBalanceLeaveType(leaveType);
+    const balance = await this.leaveBalanceService.getLeaveBalance(
+      employeeId,
+      companyId,
+      balanceLeaveType,
+      date,
+    );
+    return {
+      leaveType: balance.leaveType,
+      year: balance.year,
+      leaveYearStart: balance.leaveYearStart,
+      leaveYearEnd: balance.leaveYearEnd,
+      entitled: balance.entitled,
+      broughtForward: balance.broughtForward,
+      used: balance.used,
+      pending: balance.pending,
+      remaining: balance.remaining,
+    };
   }
 
   /**

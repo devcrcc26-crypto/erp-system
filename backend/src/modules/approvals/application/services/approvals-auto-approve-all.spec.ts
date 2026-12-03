@@ -419,6 +419,7 @@ describe('AUTO_APPROVE_ALL (scenarios)', () => {
       {} as never,
       {} as never,
       {} as never,
+      { create: jest.fn() } as never,
     );
 
     jest

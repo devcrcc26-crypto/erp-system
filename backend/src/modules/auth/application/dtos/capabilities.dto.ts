@@ -246,6 +246,17 @@ export class CapabilitiesDto {
   canCreatePurchaseRequest!: boolean;
 
   @ApiProperty({
+    description: 'Can view attendance records and imports (attendance.view)',
+  })
+  canViewAttendance!: boolean;
+
+  @ApiProperty({
+    description:
+      'Can correct attendance daily logs and manage monthly approvals (attendance.edit)',
+  })
+  canEditAttendance!: boolean;
+
+  @ApiProperty({
     description:
       'Company toggle modules.projectManagement.enabled (env default when unset).',
   })

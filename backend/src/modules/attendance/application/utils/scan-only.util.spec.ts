@@ -268,8 +268,8 @@ describe('SCAN_ONLY work schedule - dayDeduction', () => {
       {
         holidays: [],
         wfhDays: [],
-        leaveDateKeys: new Set(),
-        unpaidLeaveDateKeys: new Set(),
+        approvedLeavePortions: new Map(),
+        unpaidLeavePortions: new Map(),
         fieldMovementByDate: new Map(),
         earlyDepartureWaiverByDate: new Map(),
         siteAssignments: [],
@@ -319,8 +319,8 @@ describe('STANDARD schedules are unchanged by the scan-only hook', () => {
       {
         holidays: [],
         wfhDays: [],
-        leaveDateKeys: new Set(),
-        unpaidLeaveDateKeys: new Set(),
+        approvedLeavePortions: new Map(),
+        unpaidLeavePortions: new Map(),
         fieldMovementByDate: new Map(),
         earlyDepartureWaiverByDate: new Map(),
         siteAssignments: [],

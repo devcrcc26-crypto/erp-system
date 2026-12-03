@@ -14,6 +14,7 @@ import {
   type DayDeductionContext,
   type DayDeductionDayInput,
   type FieldMovementCoverage,
+  type LeaveDayPortion,
 } from './day-deduction.util';
 import {
   fieldMovementCoverageFromEntryStatus,
@@ -31,7 +32,7 @@ export interface EmployeeDeductionProfile {
   attendanceMode?: string | null;
 }
 
-interface LoadedDeductionData {
+export interface LoadedDeductionData {
   holidays: Array<{
     name: string;
     date: Date;
@@ -44,10 +45,10 @@ interface LoadedDeductionData {
     departmentIds: string[];
     employeeIds: string[];
   }>;
-  /** Approved paid leave dates (excludes UNPAID). */
-  leaveDateKeys: Set<string>;
-  /** Approved UNPAID leave dates - absence, not coverage. */
-  unpaidLeaveDateKeys: Set<string>;
+  /** Approved paid leave per calendar day (excludes UNPAID). */
+  approvedLeavePortions: Map<string, LeaveDayPortion>;
+  /** Approved UNPAID leave per calendar day. */
+  unpaidLeavePortions: Map<string, LeaveDayPortion>;
   fieldMovementByDate: Map<string, FieldMovementCoverage>;
   /** FIELD_VISIT / EARLY_LEAVE only - used for early-departure waiver. */
   earlyDepartureWaiverByDate: Map<string, FieldMovementCoverage>;
@@ -116,23 +117,27 @@ export async function loadDeductionDataForMonth(
     select: {
       leaveType: true,
       periods: {
-        select: { startDate: true, endDate: true },
+        select: { startDate: true, endDate: true, dayPortion: true },
       },
     },
   });
 
-  const leaveDateKeys = new Set<string>();
-  const unpaidLeaveDateKeys = new Set<string>();
+  const approvedLeavePortions = new Map<string, LeaveDayPortion>();
+  const unpaidLeavePortions = new Map<string, LeaveDayPortion>();
   for (const leave of leaveRows) {
     const target =
-      leave.leaveType === 'UNPAID' ? unpaidLeaveDateKeys : leaveDateKeys;
+      leave.leaveType === 'UNPAID'
+        ? unpaidLeavePortions
+        : approvedLeavePortions;
     for (const period of leave.periods) {
+      const portion = (period.dayPortion ?? 'FULL') as LeaveDayPortion;
       const cursor = new Date(
         Math.max(period.startDate.getTime(), monthStart.getTime()),
       );
       const end = Math.min(period.endDate.getTime(), monthEnd.getTime());
       while (cursor.getTime() <= end) {
-        target.add(dateToYyyyMmDd(cursor));
+        const key = dateToYyyyMmDd(cursor);
+        mergeLeavePortionOnDate(target, key, portion);
         cursor.setUTCDate(cursor.getUTCDate() + 1);
       }
     }
@@ -189,8 +194,8 @@ export async function loadDeductionDataForMonth(
   return {
     holidays,
     wfhDays,
-    leaveDateKeys,
-    unpaidLeaveDateKeys,
+    approvedLeavePortions,
+    unpaidLeavePortions,
     fieldMovementByDate,
     earlyDepartureWaiverByDate,
     siteAssignments: siteRows.map((row) => ({
@@ -199,6 +204,27 @@ export async function loadDeductionDataForMonth(
       siteName: row.siteName,
     })),
   };
+}
+
+function mergeLeavePortionOnDate(
+  map: Map<string, LeaveDayPortion>,
+  dateKey: string,
+  next: LeaveDayPortion,
+): void {
+  const existing = map.get(dateKey);
+  if (existing === undefined) {
+    map.set(dateKey, next);
+    return;
+  }
+  if (existing === 'FULL' || next === 'FULL') {
+    map.set(dateKey, 'FULL');
+    return;
+  }
+  if (existing !== next) {
+    map.set(dateKey, 'FULL');
+    return;
+  }
+  map.set(dateKey, existing);
 }
 
 function wfhAppliesToEmployee(
@@ -295,9 +321,14 @@ export function buildDayDeductionContext(
     },
     siteNameForDate: (date) =>
       resolveSiteNameForDate(date, data.siteAssignments),
-    isOnApprovedLeave: (date) => data.leaveDateKeys.has(dateToYyyyMmDd(date)),
+    approvedLeavePortion: (date) =>
+      data.approvedLeavePortions.get(dateToYyyyMmDd(date)) ?? null,
+    unpaidLeavePortion: (date) =>
+      data.unpaidLeavePortions.get(dateToYyyyMmDd(date)) ?? null,
+    isOnApprovedLeave: (date) =>
+      data.approvedLeavePortions.has(dateToYyyyMmDd(date)),
     isOnUnpaidLeave: (date) =>
-      data.unpaidLeaveDateKeys.has(dateToYyyyMmDd(date)),
+      data.unpaidLeavePortions.has(dateToYyyyMmDd(date)),
     fieldMovementCoverage: (date) =>
       data.fieldMovementByDate.get(dateToYyyyMmDd(date)) ?? 'NONE',
     earlyDepartureWaiver: (date) =>

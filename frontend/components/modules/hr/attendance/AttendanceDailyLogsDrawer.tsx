@@ -142,19 +142,7 @@ function avatarColor(seed: string): string {
 }
 
 function resolveDayStatus(log: AttendanceDailyLog): DayStatus {
-  if (log.dayStatus) {
-    return log.dayStatus;
-  }
-  if (log.isHoliday) {
-    return 'HOLIDAY';
-  }
-  if (log.isWeekend) {
-    return 'DAY_OFF';
-  }
-  if (log.wasPresent || log.correctedClockInLocal || log.clockInLocal) {
-    return 'PRESENT';
-  }
-  return 'ABSENT';
+  return log.dayStatus ?? 'PRESENT';
 }
 
 /**

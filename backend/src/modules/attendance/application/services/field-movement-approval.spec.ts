@@ -40,8 +40,8 @@ describe('field movement approval - deduction coverage', () => {
     const context = buildDayDeductionContext(employee, {
       holidays: [],
       wfhDays: [],
-      leaveDateKeys: new Set(),
-      unpaidLeaveDateKeys: new Set(),
+      approvedLeavePortions: new Map(),
+      unpaidLeavePortions: new Map(),
       fieldMovementByDate: new Map([['2026-08-11', 'APPROVED']]),
       earlyDepartureWaiverByDate: new Map([['2026-08-11', 'NONE']]),
       siteAssignments: [],
@@ -66,8 +66,8 @@ describe('field movement approval - deduction coverage', () => {
     const context = buildDayDeductionContext(employee, {
       holidays: [],
       wfhDays: [],
-      leaveDateKeys: new Set(),
-      unpaidLeaveDateKeys: new Set(),
+      approvedLeavePortions: new Map(),
+      unpaidLeavePortions: new Map(),
       fieldMovementByDate: new Map([['2026-08-12', 'APPROVED']]),
       earlyDepartureWaiverByDate: new Map([['2026-08-12', 'APPROVED']]),
       siteAssignments: [],
@@ -91,8 +91,8 @@ describe('field movement approval - deduction coverage', () => {
     const context = buildDayDeductionContext(employee, {
       holidays: [],
       wfhDays: [],
-      leaveDateKeys: new Set(),
-      unpaidLeaveDateKeys: new Set(),
+      approvedLeavePortions: new Map(),
+      unpaidLeavePortions: new Map(),
       fieldMovementByDate: new Map([['2026-08-13', 'NONE']]),
       earlyDepartureWaiverByDate: new Map([['2026-08-13', 'NONE']]),
       siteAssignments: [],
@@ -117,8 +117,8 @@ describe('field movement approval - deduction coverage', () => {
     const context = buildDayDeductionContext(employee, {
       holidays: [],
       wfhDays: [],
-      leaveDateKeys: new Set(),
-      unpaidLeaveDateKeys: new Set(),
+      approvedLeavePortions: new Map(),
+      unpaidLeavePortions: new Map(),
       fieldMovementByDate: new Map([['2026-08-11', 'PENDING']]),
       earlyDepartureWaiverByDate: new Map([['2026-08-11', 'NONE']]),
       siteAssignments: [],

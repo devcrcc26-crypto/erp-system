@@ -812,6 +812,10 @@ export interface AuthCapabilities {
   canManageBusinessTrip: boolean;
   canViewPurchaseRequest: boolean;
   canCreatePurchaseRequest: boolean;
+  /** attendance.view */
+  canViewAttendance: boolean;
+  /** attendance.edit */
+  canEditAttendance: boolean;
   /** Company setting modules.projectManagement.enabled */
   modulesProjectManagementEnabled: boolean;
   isSystemAdministrator: boolean;
@@ -888,6 +892,8 @@ export const EMPTY_CAPABILITIES: Capabilities = {
   canManageBusinessTrip: false,
   canViewPurchaseRequest: false,
   canCreatePurchaseRequest: false,
+  canViewAttendance: false,
+  canEditAttendance: false,
   modulesProjectManagementEnabled: false,
   isSystemAdministrator: false,
   isSystemAdmin: false,

@@ -4151,6 +4151,8 @@ model WorkFromHomeDay {
   departmentIds String[]          @default([]) @map("department_ids")
   employeeIds   String[]          @default([]) @map("employee_ids")
   createdFromAttendanceImport Boolean @default(false) @map("created_from_attendance_import")
+  /// Origin of the row when not created via the in-app workflow (e.g. PAPER_IMPORT).
+  source        String?           @map("source")
   createdAt     DateTime          @default(now()) @map("created_at")
   createdBy     String            @map("created_by")
   updatedAt     DateTime          @updatedAt @map("updated_at")
@@ -4191,6 +4193,8 @@ model SiteAssignment {
   deletedAt         DateTime?            @map("deleted_at")
   deletedBy         String?              @map("deleted_by")
   createdFromAttendanceImport Boolean    @default(false) @map("created_from_attendance_import")
+  /// Origin of the row when not created via the in-app workflow (e.g. PAPER_IMPORT).
+  source            String?              @map("source")
   /// Shared by the assignments created from one crew submission.
   crewId            String?              @map("crew_id")
 
@@ -4871,6 +4875,8 @@ model FieldMovementLog {
   year              Int
   status            FieldMovementStatus @default(DRAFT)
   notes             String?
+  /// Origin of the row when not created via the in-app workflow (e.g. PAPER_IMPORT).
+  source            String?             @map("source")
   approvalRequestId String?             @unique @map("approval_request_id")
   isLateSubmission  Boolean             @default(false) @map("is_late_submission")
   lateReason        String?             @map("late_reason")

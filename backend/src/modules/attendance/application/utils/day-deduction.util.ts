@@ -25,6 +25,8 @@ export type { DayKind };
 
 export type DayDeductionValue = 0 | 0.5 | 1;
 
+export type LeaveDayPortion = 'FULL' | 'MORNING' | 'AFTERNOON';
+
 export type FieldMovementCoverage = 'NONE' | 'APPROVED' | 'PENDING';
 
 export interface DayDeductionDayInput {
@@ -51,11 +53,24 @@ export interface DayDeductionContext {
   isWorkFromHome: (date: Date) => boolean;
   /** Approved site assignment covering this date, if any. */
   siteNameForDate: (date: Date) => string | null;
-  /** Approved paid leave (not UNPAID) - counts as present for pay. */
+  /**
+   * Approved paid leave portion on this date (null = not on paid leave).
+   * FULL = LEAVE coverage; MORNING/AFTERNOON = half-day — presence judged on scans.
+   */
+  approvedLeavePortion?: (date: Date) => LeaveDayPortion | null;
+  /**
+   * Approved UNPAID leave portion. FULL = UNPAID_LEAVE; half portions stack with
+   * scans on the other half (up to deduction 1).
+   */
+  unpaidLeavePortion?: (date: Date) => LeaveDayPortion | null;
+  /**
+   * @deprecated Prefer {@link approvedLeavePortion}. True when any paid leave
+   * portion applies (including half-day).
+   */
   isOnApprovedLeave: (date: Date) => boolean;
   /**
-   * Approved UNPAID leave - full absence (deduction 1), including Saturday.
-   * Checked before WFH / site / paid leave so unpaid never produces coverage.
+   * @deprecated Prefer {@link unpaidLeavePortion}. True when any unpaid leave
+   * portion applies (including half-day).
    */
   isOnUnpaidLeave?: (date: Date) => boolean;
   fieldMovementCoverage: (date: Date) => FieldMovementCoverage;
@@ -155,6 +170,65 @@ function roundDays(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+function resolveApprovedLeavePortion(
+  date: Date,
+  context: DayDeductionContext,
+): LeaveDayPortion | null {
+  const fromPortion = context.approvedLeavePortion?.(date) ?? null;
+  if (fromPortion) {
+    return fromPortion;
+  }
+  if (context.isOnApprovedLeave(date)) {
+    return 'FULL';
+  }
+  return null;
+}
+
+function resolveUnpaidLeavePortion(
+  date: Date,
+  context: DayDeductionContext,
+): LeaveDayPortion | null {
+  const fromPortion = context.unpaidLeavePortion?.(date) ?? null;
+  if (fromPortion) {
+    return fromPortion;
+  }
+  if (context.isOnUnpaidLeave?.(date)) {
+    return 'FULL';
+  }
+  return null;
+}
+
+function unpaidLeaveAppliesOnDate(
+  date: Date,
+  kind: DayKind,
+  context: DayDeductionContext,
+): boolean {
+  return (
+    (context.unpaidLeaveCountsRestDays ?? POLICY_DEFAULTS.unpaidLeaveCountsRestDays) ||
+    (kind !== 'HOLIDAY' && kind !== 'DAY_OFF')
+  );
+}
+
+/**
+ * Half-day paid leave: working half must show scans; leave half is not LEAVE status.
+ */
+function halfPaidLeaveDeduction(hasAnyScan: boolean): DayDeductionResult {
+  if (hasAnyScan) {
+    return { deduction: 0, status: 'PRESENT' };
+  }
+  return { deduction: 0.5, status: 'HALF_ABSENT' };
+}
+
+/**
+ * Half-day unpaid leave: 0.5 for the leave half; other half adds 0.5 when no scans.
+ */
+function halfUnpaidLeaveDeduction(hasAnyScan: boolean): DayDeductionResult {
+  if (hasAnyScan) {
+    return { deduction: 0.5, status: 'HALF_ABSENT' };
+  }
+  return { deduction: 1, status: 'ABSENT' };
+}
+
 /**
  * Single source of truth for attendance absence weight and payroll paid days.
  *
@@ -179,14 +253,12 @@ export function dayDeduction(
     return { deduction: inactive.paid ? 0 : 1, status: 'INACTIVE' };
   }
 
-  // Unpaid leave: deduction 1, status UNPAID_LEAVE. Optionally includes rest days.
-  if (context.isOnUnpaidLeave?.(date)) {
-    if (
-      (context.unpaidLeaveCountsRestDays ?? POLICY_DEFAULTS.unpaidLeaveCountsRestDays) ||
-      (kind !== 'HOLIDAY' && kind !== 'DAY_OFF')
-    ) {
+  const unpaidPortion = resolveUnpaidLeavePortion(date, context);
+  if (unpaidPortion && unpaidLeaveAppliesOnDate(date, kind, context)) {
+    if (unpaidPortion === 'FULL') {
       return { deduction: 1, status: 'UNPAID_LEAVE' };
     }
+    return halfUnpaidLeaveDeduction(hasAnyScan);
   }
 
   if (kind === 'HOLIDAY') {
@@ -201,13 +273,16 @@ export function dayDeduction(
     return { deduction: 0, status: 'DAY_OFF' };
   }
 
-  // Paid leave before site/WFH. Scans do not change leave pay; flag for HR.
-  if (context.isOnApprovedLeave(date)) {
+  const paidPortion = resolveApprovedLeavePortion(date, context);
+  if (paidPortion === 'FULL') {
     return {
       deduction: 0,
       status: 'LEAVE',
       onLeaveButScanned: hasAnyScan,
     };
+  }
+  if (paidPortion === 'MORNING' || paidPortion === 'AFTERNOON') {
+    return halfPaidLeaveDeduction(hasAnyScan);
   }
 
   // Approved site / WFH: full coverage regardless of scans (no missing-punch /

@@ -1227,6 +1227,68 @@ describe('dayDeduction / summarizeMonthAbsence', () => {
     });
   });
 
+  describe('half-day paid leave', () => {
+    const halfPaid = (portion: 'MORNING' | 'AFTERNOON') =>
+      emptyContext({
+        approvedLeavePortion: () => portion,
+        isOnApprovedLeave: () => true,
+      });
+
+    it('morning leave + scans on working half → PRESENT, deduction 0', () => {
+      const date = d(2026, 8, 4);
+      const r = dayDeduction(date, dayInput(date), halfPaid('MORNING'));
+      expect(r).toMatchObject({ status: 'PRESENT', deduction: 0 });
+      expect(r.status).not.toBe('LEAVE');
+    });
+
+    it('afternoon leave + no scans → HALF_ABSENT, deduction 0.5', () => {
+      const date = d(2026, 8, 5);
+      const r = dayDeduction(
+        date,
+        dayInput(date, { clockIn: null, clockOut: null }),
+        halfPaid('AFTERNOON'),
+      );
+      expect(r).toMatchObject({ status: 'HALF_ABSENT', deduction: 0.5 });
+    });
+  });
+
+  describe('half-day unpaid leave', () => {
+    const halfUnpaid = (portion: 'MORNING' | 'AFTERNOON') =>
+      emptyContext({
+        unpaidLeavePortion: () => portion,
+        isOnUnpaidLeave: () => true,
+      });
+
+    it('unpaid morning + scans → HALF_ABSENT, deduction 0.5', () => {
+      const date = d(2026, 8, 6);
+      const r = dayDeduction(date, dayInput(date), halfUnpaid('MORNING'));
+      expect(r).toMatchObject({ status: 'HALF_ABSENT', deduction: 0.5 });
+    });
+
+    it('unpaid afternoon + no scans → ABSENT, deduction 1', () => {
+      const date = d(2026, 8, 7);
+      const r = dayDeduction(
+        date,
+        dayInput(date, { clockIn: null, clockOut: null }),
+        halfUnpaid('AFTERNOON'),
+      );
+      expect(r).toMatchObject({ status: 'ABSENT', deduction: 1 });
+    });
+
+    it('full unpaid unchanged → UNPAID_LEAVE, deduction 1', () => {
+      const date = d(2026, 8, 8);
+      const r = dayDeduction(
+        date,
+        dayInput(date, { clockIn: null, clockOut: null }),
+        emptyContext({
+          unpaidLeavePortion: () => 'FULL',
+          isOnUnpaidLeave: () => true,
+        }),
+      );
+      expect(r).toMatchObject({ status: 'UNPAID_LEAVE', deduction: 1 });
+    });
+  });
+
   it('approved leave + no scan → LEAVE 0 without onLeaveButScanned', () => {
     const date = d(2026, 8, 3);
     const r = dayDeduction(
