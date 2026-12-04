@@ -72,6 +72,19 @@ export async function getActiveAttendanceRecalcJob(): Promise<{
 }
 
 /**
+ * Start a background recalculation for one attendance month (review page).
+ */
+export async function startAttendanceMonthRecalculation(
+  month: number,
+  year: number,
+): Promise<{ jobId: string }> {
+  return apiPost<{ jobId: string }>(
+    `${ATTENDANCE_PATH}/monthly-approvals/${month}/${year}/recalculate`,
+    {},
+  );
+}
+
+/**
  * Paginated attendance records for the selected month/year.
  */
 export async function listAttendanceRecords(

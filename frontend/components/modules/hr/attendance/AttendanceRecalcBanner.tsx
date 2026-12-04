@@ -56,9 +56,12 @@ export default function AttendanceRecalcBanner({
   useEffect(() => {
     if (finishedId && refreshedFor.current !== finishedId) {
       refreshedFor.current = finishedId;
-      void queryClient.invalidateQueries({ queryKey: attendanceKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: attendanceKeys.all });
       void queryClient.invalidateQueries({ queryKey: attendanceKeys.recalcJobActive() });
       void queryClient.invalidateQueries({ queryKey: ['payroll'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['attendance-import-batch-details'],
+      });
     }
   }, [finishedId, queryClient]);
 

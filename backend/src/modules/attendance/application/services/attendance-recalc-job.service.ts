@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import type { AttendanceRecalcJob } from '@prisma/client';
 import { PrismaService } from '../../../../shared/prisma/prisma.service';
 import { NotificationService } from '../../../notifications/application/services/notification.service';
@@ -16,8 +21,36 @@ export const RECALC_MONTH_LOCK_RETRY_MS = 250;
 /** In-app notification event types sent to the user who started a job. */
 export const ATTENDANCE_RECALC_COMPLETED_EVENT = 'ATTENDANCE_RECALC_COMPLETED';
 export const ATTENDANCE_RECALC_FAILED_EVENT = 'ATTENDANCE_RECALC_FAILED';
-/** Where the finished-job notification leads. */
+/** Where the finished-job notification leads (policy-driven jobs). */
 export const ATTENDANCE_RECALC_NOTIFICATION_LINK = '/hr/policy-settings';
+
+/** Policy key prefix for a single-month recalculation started from attendance review. */
+export const ATTENDANCE_RECALC_REVIEW_POLICY_PREFIX = 'review:';
+
+/** Builds the review-page deep link for a finished single-month job. */
+export function attendanceRecalcReviewLink(month: number, year: number): string {
+  return `/hr/attendance/review/${month}/${year}`;
+}
+
+/** Parses `review:YYYY-MM` into month/year, or null when the key is not a review job. */
+export function parseAttendanceRecalcReviewPolicyKey(
+  policyKey: string | null | undefined,
+): { month: number; year: number } | null {
+  if (!policyKey?.startsWith(ATTENDANCE_RECALC_REVIEW_POLICY_PREFIX)) {
+    return null;
+  }
+  const label = policyKey.slice(ATTENDANCE_RECALC_REVIEW_POLICY_PREFIX.length);
+  const match = /^(\d{4})-(\d{2})$/.exec(label);
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (!Number.isInteger(year) || month < 1 || month > 12) {
+    return null;
+  }
+  return { month, year };
+}
 
 /**
  * In-process month locks (`companyId:YYYY-MM`) so two recalculations of the same
@@ -258,22 +291,69 @@ export class AttendanceRecalcJobService {
     const months = [...open, ...locked].sort(
       (a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month),
     );
+    return this.startJob(params.companyId, params.userId, params.policyKey, months);
+  }
+
+  /**
+   * Starts a background recalculation for one attendance month (review page).
+   * Requires at least one attendance record for that period.
+   */
+  async enqueueMonth(params: {
+    companyId: string;
+    userId: string;
+    month: number;
+    year: number;
+  }): Promise<{ jobId: string }> {
+    const { companyId, userId, month, year } = params;
+    if (month < 1 || month > 12 || year < 2000) {
+      throw new BadRequestException('Invalid attendance month');
+    }
+    const recordCount = await this.prisma.attendanceRecord.count({
+      where: { companyId, month, year },
+    });
+    if (recordCount === 0) {
+      throw new BadRequestException(
+        'No attendance records for this month. Import attendance before recalculating.',
+      );
+    }
+    const started = await this.startJob(
+      companyId,
+      userId,
+      `${ATTENDANCE_RECALC_REVIEW_POLICY_PREFIX}${monthKey(month, year)}`,
+      [{ month, year }],
+    );
+    if (!started) {
+      throw new BadRequestException('Could not start attendance recalculation');
+    }
+    return started;
+  }
+
+  /**
+   * Creates the job row and kicks off {@link process} without awaiting it.
+   * Returns null when `months` is empty.
+   */
+  private async startJob(
+    companyId: string,
+    userId: string,
+    policyKey: string,
+    months: readonly RecalcMonth[],
+  ): Promise<{ jobId: string } | null> {
     if (months.length === 0) {
       return null;
     }
     const job = await this.prisma.attendanceRecalcJob.create({
       data: {
-        companyId: params.companyId,
-        policyKey: params.policyKey,
+        companyId,
+        policyKey,
         status: 'PENDING',
         totalMonths: months.length,
         completedMonths: 0,
         lockedMonths: 0,
-        createdBy: params.userId,
+        createdBy: userId,
       },
     });
     setImmediate(() => {
-      this.process(job.id, params.companyId, months).catch((error: unknown) => {
+      this.process(job.id, companyId, months).catch((error: unknown) => {
         this.logger.error(
           `[AttendanceRecalcJob] ${job.id} crashed: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -340,7 +420,13 @@ export class AttendanceRecalcJobService {
    */
   private async notifyFinished(job: AttendanceRecalcJob): Promise<void> {
     const failed = job.status === 'FAILED';
-    const policy = job.policyKey ?? 'policy';
+    const reviewPeriod = parseAttendanceRecalcReviewPolicyKey(job.policyKey);
+    const policy = reviewPeriod
+      ? monthKey(reviewPeriod.month, reviewPeriod.year)
+      : (job.policyKey ?? 'policy');
+    const link = reviewPeriod
+      ? attendanceRecalcReviewLink(reviewPeriod.month, reviewPeriod.year)
+      : ATTENDANCE_RECALC_NOTIFICATION_LINK;
     const summary = `${job.completedMonths} of ${job.totalMonths} month(s) recalculated; ${job.lockedMonths} locked month(s) left unchanged and flagged under Needs attention.`;
     try {
       await this.notificationService.send(
@@ -355,7 +441,7 @@ export class AttendanceRecalcJobService {
           body: failed
             ? `The recalculation for ${policy} finished with errors. ${summary} Errors: ${job.error ?? 'unknown error'}`
             : `The recalculation for ${policy} is complete. ${summary}`,
-          link: ATTENDANCE_RECALC_NOTIFICATION_LINK,
+          link,
         },
       );
     } catch (error) {

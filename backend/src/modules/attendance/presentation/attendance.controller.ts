@@ -347,6 +347,31 @@ export class AttendanceController {
     );
   }
 
+  @Post('monthly-approvals/:month/:year/recalculate')
+  @RequireAnyPermission(
+    { module: 'attendance', action: 'edit' },
+    { module: 'attendance', action: 'approve' },
+  )
+  @ApiOperation({
+    summary:
+      'Recalculate attendance totals for one month (background job; first-tier coverage, leave, site, WFH)',
+  })
+  @ApiParam({ name: 'month', description: 'Calendar month 1-12' })
+  @ApiParam({ name: 'year', description: 'Calendar year' })
+  recalculateMonth(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentCompany() companyId: string,
+    @Param('month', ParseIntPipe) month: number,
+    @Param('year', ParseIntPipe) year: number,
+  ): Promise<{ jobId: string }> {
+    return this.recalcJobService.enqueueMonth({
+      companyId,
+      userId: user.userId,
+      month,
+      year,
+    });
+  }
+
   @Post('monthly-approvals/:id/review')
   @RequireAnyPermission({ module: 'attendance', action: 'approve' })
   @ApiOperation({ summary: 'Mark a monthly attendance as reviewed' })

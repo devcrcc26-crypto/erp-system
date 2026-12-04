@@ -17,6 +17,7 @@ import {
   getAttendanceImportHistory,
   getAttendanceMonthlyApproval,
   getAttendanceRecalcJob,
+  startAttendanceMonthRecalculation,
   getAwaitingEnrolment,
   getEmployeeAttendance,
   getEmployeeAttendanceDailyLogs,
@@ -243,6 +244,22 @@ export function useAttendanceRecalcJob(id: string | null | undefined) {
       return status === 'COMPLETED' || status === 'FAILED'
         ? false
         : RECALC_JOB_POLL_MS;
+    },
+  });
+}
+
+/**
+ * Start a background recalculation for the open review month.
+ */
+export function useStartAttendanceMonthRecalculation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ month, year }: { month: number; year: number }) =>
+      startAttendanceMonthRecalculation(month, year),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: attendanceKeys.recalcJobActive(),
+      });
     },
   });
 }

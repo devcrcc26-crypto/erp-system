@@ -64,6 +64,7 @@ function makeService(opts: {
     payrollRun: { findMany: jest.fn(async () => opts.payrollLocked ?? []) },
     attendanceRecord: {
       findMany: jest.fn(async () => (opts.employees ?? ['e1', 'e2', 'e3']).map((employeeId) => ({ employeeId }))),
+      count: jest.fn(async () => (opts.employees ?? ['e1', 'e2', 'e3']).length),
     },
     attendanceRecalcJob: {
       create: jest.fn(async ({ data }: { data: Partial<JobRow> }) => Object.assign(job, data)),
@@ -166,6 +167,48 @@ describe('AttendanceRecalcJobService', () => {
       await expect(
         service.enqueue({ companyId: COMPANY, userId: CREATOR, policyKey: 'x', fromMonthStart: OCT }),
       ).resolves.toBeNull();
+      expect(prisma.attendanceRecalcJob.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('enqueueMonth', () => {
+    it('starts a single-month review job when records exist', async () => {
+      const { service, prisma } = makeService({});
+      const process = jest.spyOn(service, 'process').mockResolvedValue(undefined);
+      const started = await service.enqueueMonth({
+        companyId: COMPANY,
+        userId: CREATOR,
+        month: 11,
+        year: 2026,
+      });
+      expect(started).toEqual({ jobId: 'job-1' });
+      expect(prisma.attendanceRecord.count).toHaveBeenCalledWith({
+        where: { companyId: COMPANY, month: 11, year: 2026 },
+      });
+      expect(prisma.attendanceRecalcJob.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          companyId: COMPANY,
+          policyKey: 'review:2026-11',
+          totalMonths: 1,
+          createdBy: CREATOR,
+          status: 'PENDING',
+        }),
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(process).toHaveBeenCalledWith('job-1', COMPANY, [{ month: 11, year: 2026 }]);
+    });
+
+    it('rejects when the month has no attendance records', async () => {
+      const { service, prisma } = makeService({ employees: [] });
+      prisma.attendanceRecord.count = jest.fn(async () => 0);
+      await expect(
+        service.enqueueMonth({
+          companyId: COMPANY,
+          userId: CREATOR,
+          month: 11,
+          year: 2026,
+        }),
+      ).rejects.toThrow(/No attendance records/);
       expect(prisma.attendanceRecalcJob.create).not.toHaveBeenCalled();
     });
   });

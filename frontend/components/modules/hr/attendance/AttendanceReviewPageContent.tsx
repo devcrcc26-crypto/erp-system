@@ -31,12 +31,13 @@ import {
   DownOutlined,
   EditOutlined,
   PlusOutlined,
+  ReloadOutlined,
   SearchOutlined,
   TeamOutlined,
   UnlockOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, FileWarning } from 'lucide-react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import AttendanceDailyLogsDrawer from '@/components/modules/hr/attendance/AttendanceDailyLogsDrawer';
@@ -68,7 +69,6 @@ import {
 } from '@/lib/api/attendance.api';
 import { ApiRequestError } from '@/lib/api/errors';
 import type {
-  AttendanceImportMissing,
   AttendanceMonthStatus,
   AttendanceRecord,
   AttendanceReviewRecordType,
@@ -79,6 +79,7 @@ import {
   useAttendanceMonthlyApproval,
   useAttendanceRecordsAll,
   useMarkAttendanceMonthReviewed,
+  useStartAttendanceMonthRecalculation,
   useUnlockAttendanceMonth,
 } from '@/lib/query/attendance';
 import { formatUserName } from '@/lib/utils/user-display';
@@ -202,6 +203,7 @@ export default function AttendanceReviewPageContent({
     id: string;
     name: string;
   } | null>(null);
+  const [recalcJobId, setRecalcJobId] = useState<string | null>(null);
 
   const monthName = t(`hr.months.${month}`);
   const listQuery = useAttendanceRecordsAll({ month, year }, canViewAttendance);
@@ -213,6 +215,7 @@ export default function AttendanceReviewPageContent({
   const markReviewed = useMarkAttendanceMonthReviewed();
   const approveMonth = useApproveAttendanceMonth();
   const unlockMonth = useUnlockAttendanceMonth();
+  const startRecalc = useStartAttendanceMonthRecalculation();
 
   const records = useMemo(() => listQuery.data ?? [], [listQuery.data]);
   const approval = approvalQuery.data ?? null;
@@ -649,6 +652,29 @@ export default function AttendanceReviewPageContent({
     }
   }
 
+  async function handleRecalculate(): Promise<void> {
+    if (approval?.status === 'APPROVED') {
+      message.warning(t('pages.hr.attendance.review.recalculateLockedHint'));
+      return;
+    }
+    try {
+      const result = await startRecalc.mutateAsync({ month, year });
+      setRecalcJobId(result.jobId);
+      message.success(
+        t('pages.hr.attendance.review.recalculateStarted', {
+          month: monthName,
+          year: String(year),
+        }),
+      );
+    } catch (error) {
+      message.error(
+        error instanceof ApiRequestError
+          ? error.message
+          : t('pages.hr.attendance.review.actionFailed'),
+      );
+    }
+  }
+
   if (!canViewAttendance) {
     return (
       <div className="erp-pro-list-page erp-users-page erp-employees-v2 erp-attendance-page erp-attendance-review-page erp-attendance-v2">
@@ -805,40 +831,66 @@ export default function AttendanceReviewPageContent({
             ) : null}
           </div>
           <div className="erp-att-review-actions w-full md:w-auto">
-            <Space.Compact
-              block={!isMdUp}
-              orientation={isMdUp ? 'horizontal' : 'vertical'}
-            >
-              {approval?.status === 'PENDING_REVIEW' ? (
-                <Button
-                  icon={<EditOutlined />}
-                  loading={markReviewed.isPending}
-                  onClick={handleMarkReviewed}
+            <Space wrap size={8} className="justify-end">
+              {canEditAttendance ? (
+                <Tooltip
+                  title={
+                    approval?.status === 'APPROVED'
+                      ? t('pages.hr.attendance.review.recalculateLockedHint')
+                      : t('pages.hr.attendance.review.recalculateHint')
+                  }
                 >
-                  {t('pages.hr.attendance.review.markReviewed')}
-                </Button>
+                  <Button
+                    icon={<ReloadOutlined />}
+                    loading={startRecalc.isPending || Boolean(recalcRunning)}
+                    disabled={
+                      !approval ||
+                      approval.status === 'APPROVED' ||
+                      Boolean(recalcRunning)
+                    }
+                    onClick={() => void handleRecalculate()}
+                  >
+                    {recalcRunning
+                      ? t('pages.hr.attendance.review.recalculateRunning')
+                      : t('pages.hr.attendance.review.recalculate')}
+                  </Button>
+                </Tooltip>
               ) : null}
-              {approval &&
-              (approval.status === 'PENDING_REVIEW' ||
-                approval.status === 'REVIEWED') ? (
-                <Button
-                  type="primary"
-                  icon={<CheckCircleOutlined />}
-                  loading={approveMonth.isPending}
-                  onClick={handleApprove}
-                >
-                  {t('pages.hr.attendance.review.approveMonth')}
-                </Button>
-              ) : null}
-              {approval?.status === 'APPROVED' ? (
-                <Button
-                  icon={<UnlockOutlined />}
-                  onClick={() => setUnlockOpen(true)}
-                >
-                  {t('pages.hr.attendance.review.unlockMonth')}
-                </Button>
-              ) : null}
-            </Space.Compact>
+              <Space.Compact
+                block={!isMdUp}
+                orientation={isMdUp ? 'horizontal' : 'vertical'}
+              >
+                {approval?.status === 'PENDING_REVIEW' ? (
+                  <Button
+                    icon={<EditOutlined />}
+                    loading={markReviewed.isPending}
+                    onClick={handleMarkReviewed}
+                  >
+                    {t('pages.hr.attendance.review.markReviewed')}
+                  </Button>
+                ) : null}
+                {approval &&
+                (approval.status === 'PENDING_REVIEW' ||
+                  approval.status === 'REVIEWED') ? (
+                  <Button
+                    type="primary"
+                    icon={<CheckCircleOutlined />}
+                    loading={approveMonth.isPending}
+                    onClick={handleApprove}
+                  >
+                    {t('pages.hr.attendance.review.approveMonth')}
+                  </Button>
+                ) : null}
+                {approval?.status === 'APPROVED' ? (
+                  <Button
+                    icon={<UnlockOutlined />}
+                    onClick={() => setUnlockOpen(true)}
+                  >
+                    {t('pages.hr.attendance.review.unlockMonth')}
+                  </Button>
+                ) : null}
+              </Space.Compact>
+            </Space>
           </div>
         </div>
 
@@ -879,7 +931,7 @@ export default function AttendanceReviewPageContent({
         dismissLabel={t('pages.hr.attendance.review.attention.dismiss')}
       />
 
-      <AttendanceRecalcBanner hideRunning />
+      <AttendanceRecalcBanner jobId={recalcJobId} hideRunning />
 
       {approval?.status === 'APPROVED' && canEditAttendance ? (
         <ErpNotice
@@ -1061,207 +1113,223 @@ export default function AttendanceReviewPageContent({
         ) : null}
       </div>
       {pendingMissing.length > 0 || unmatchedRows.length > 0 ? (
-        <div className="erp-pro-card mt-4">
-          <div className="erp-pro-card-toolbar">
-            <h3 className="erp-pro-card-toolbar-title">
-              {t('pages.hr.attendance.importModal.missingSection')} (
-              {pendingMissing.length})
-            </h3>
+        <section
+          aria-labelledby="att-missing-file-title"
+          className="erp-att-missing-card"
+        >
+          <div className="erp-att-missing-card-header">
+            <span className="erp-att-missing-card-icon" aria-hidden>
+              <FileWarning size={18} strokeWidth={2} />
+            </span>
+            <div className="min-w-0">
+              <h2
+                id="att-missing-file-title"
+                className="erp-att-missing-card-title"
+              >
+                {t('pages.hr.attendance.importModal.missingSection')}
+                {pendingMissing.length > 0 ? (
+                  <span className="erp-att-missing-card-count">
+                    {t('pages.hr.attendance.importModal.missingPendingCount', {
+                      count: pendingMissing.length,
+                    })}
+                  </span>
+                ) : null}
+              </h2>
+              <p className="erp-att-missing-card-desc">
+                {t('pages.hr.attendance.importModal.missingNote')}
+              </p>
+            </div>
           </div>
-          <div className="erp-pro-table-card-body space-y-4 py-3">
-            {pendingMissing.length > 0 ? (
-              <div className="min-w-0 overflow-x-auto">
-                <Table<AttendanceImportMissing>
-                  size="small"
-                  rowKey="id"
-                  pagination={false}
-                  dataSource={pendingMissing}
-                  scroll={{ x: 'max-content' }}
-                  columns={[
-                    {
-                      title: t('pages.hr.attendance.importModal.colErpName'),
-                      key: 'name',
-                      render: (_: unknown, row: AttendanceImportMissing) =>
-                        formatUserName(row.user),
-                    },
-                    {
-                      title: t('pages.hr.attendance.importModal.colEmployeeId'),
-                      key: 'employeeId',
-                      render: (_: unknown, row: AttendanceImportMissing) =>
-                        row.user.employeeId ?? '-',
-                    },
-                    {
-                      title: t(
-                        'pages.hr.attendance.importModal.missingCoverageColumn',
-                      ),
-                      key: 'coverage',
-                      width: 200,
-                      render: (_: unknown, row: AttendanceImportMissing) => {
-                        const note = row.note?.trim();
-                        if (note) {
-                          return (
-                            <Tag className="m-0 rounded-full">{note}</Tag>
-                          );
-                        }
-                        return '-';
-                      },
-                    },
-                    {
-                      title: t('pages.hr.attendance.importModal.colPresence'),
-                      key: 'actions',
-                      width: 360,
-                      render: (_: unknown, row: AttendanceImportMissing) => (
-                        <Space orientation="vertical" size={4} style={{ width: '100%' }}>
-                          <Select
-                            size="small"
-                            style={{ width: '100%' }}
-                            placeholder={t(
-                              'pages.hr.attendance.importModal.missingActionNone',
+
+          {pendingMissing.length > 0 ? (
+            <ul className="erp-att-missing-list">
+              {pendingMissing.map((row) => {
+                const coverageNote = row.note?.trim();
+                const resolving = missingResolvingId === row.id;
+                return (
+                  <li key={row.id} className="erp-att-missing-row">
+                    <div className="erp-att-missing-row-identity">
+                      <div className="erp-att-missing-row-name">
+                        {formatUserName(row.user)}
+                      </div>
+                      <div className="erp-att-missing-row-meta">
+                        {row.user.employeeId ? (
+                          <span className="erp-att-missing-code">
+                            {row.user.employeeId}
+                          </span>
+                        ) : null}
+                        <span
+                          className={
+                            coverageNote
+                              ? 'erp-att-missing-coverage'
+                              : 'erp-att-missing-coverage erp-att-missing-coverage--empty'
+                          }
+                        >
+                          {coverageNote ||
+                            t(
+                              'pages.hr.attendance.importModal.missingNoCoverage',
                             )}
-                            options={[
-                              {
-                                value: 'MARKED_EXEMPT',
-                                label: t(
-                                  'pages.hr.attendance.importModal.missingActionExempt',
+                        </span>
+                      </div>
+                    </div>
+                    <div className="erp-att-missing-row-actions">
+                      <Select
+                        size="small"
+                        className="erp-att-missing-resolve-select"
+                        placeholder={t(
+                          'pages.hr.attendance.importModal.missingActionNone',
+                        )}
+                        options={[
+                          {
+                            value: 'MARKED_EXEMPT',
+                            label: t(
+                              'pages.hr.attendance.importModal.missingActionExempt',
+                            ),
+                          },
+                          {
+                            value: 'MANUAL_PRESENT',
+                            label: t(
+                              'pages.hr.attendance.importModal.missingActionPresent',
+                            ),
+                          },
+                          {
+                            value: 'NEEDS_ENROLMENT',
+                            label: t(
+                              'pages.hr.attendance.importModal.missingActionEnrolment',
+                            ),
+                          },
+                        ]}
+                        loading={resolving}
+                        disabled={resolving || !batchId}
+                        onChange={(resolution) => {
+                          void (async () => {
+                            if (!batchId) {
+                              return;
+                            }
+                            const note = missingNotes[row.id]?.trim() ?? '';
+                            if (
+                              resolution === 'MANUAL_PRESENT' &&
+                              note.length < 3
+                            ) {
+                              message.error(
+                                t(
+                                  'pages.hr.attendance.importModal.missingPresentReasonRequired',
                                 ),
-                              },
-                              {
-                                value: 'MANUAL_PRESENT',
-                                label: t(
-                                  'pages.hr.attendance.importModal.missingActionPresent',
+                              );
+                              return;
+                            }
+                            setMissingResolvingId(row.id);
+                            try {
+                              await resolveAttendanceImportMissing(
+                                batchId,
+                                row.id,
+                                {
+                                  resolution,
+                                  ...(note ? { note } : {}),
+                                },
+                              );
+                              message.success(
+                                t(
+                                  'pages.hr.attendance.importModal.missingResolved',
                                 ),
-                              },
-                              {
-                                value: 'NEEDS_ENROLMENT',
-                                label: t(
-                                  'pages.hr.attendance.importModal.missingActionEnrolment',
-                                ),
-                              },
-                            ]}
-                            loading={missingResolvingId === row.id}
-                            onChange={(resolution) => {
-                              void (async () => {
-                                if (!batchId) {
-                                  return;
-                                }
-                                const note = missingNotes[row.id]?.trim() ?? '';
-                                if (
-                                  resolution === 'MANUAL_PRESENT' &&
-                                  note.length < 3
-                                ) {
-                                  message.error(
-                                    t(
-                                      'pages.hr.attendance.importModal.missingPresentReasonRequired',
-                                    ),
-                                  );
-                                  return;
-                                }
-                                setMissingResolvingId(row.id);
-                                try {
-                                  await resolveAttendanceImportMissing(
-                                    batchId,
-                                    row.id,
-                                    {
-                                      resolution,
-                                      ...(note ? { note } : {}),
-                                    },
-                                  );
-                                  message.success('Resolved');
-                                  await queryClient.invalidateQueries({
-                                    queryKey: [
-                                      'attendance-import-batch-details',
-                                      batchId,
-                                    ],
-                                  });
-                                  await listQuery.refetch();
-                                } catch (error) {
-                                  message.error(
-                                    error instanceof ApiRequestError
-                                      ? error.message
-                                      : 'Resolve failed',
-                                  );
-                                } finally {
-                                  setMissingResolvingId(null);
-                                }
-                              })();
-                            }}
-                          />
-                          <Input
-                            size="small"
-                            placeholder={t(
-                              'pages.hr.attendance.importModal.missingPresentReasonPlaceholder',
-                            )}
-                            value={missingNotes[row.id] ?? ''}
-                            onChange={(event) => {
-                              const note = event.target.value;
-                              setMissingNotes((prev) => ({
-                                ...prev,
-                                [row.id]: note,
-                              }));
-                            }}
-                          />
-                          <Button
-                            type="link"
-                            size="small"
-                            className="h-auto p-0 text-[12px]"
-                            onClick={() => {
-                              setMissingScheduleTarget({
-                                id: row.userId,
-                                name: formatUserName(row.user),
+                              );
+                              await queryClient.invalidateQueries({
+                                queryKey: [
+                                  'attendance-import-batch-details',
+                                  batchId,
+                                ],
                               });
-                            }}
-                          >
-                            {t(
-                              'pages.hr.attendance.importModal.submitSiteAssignment',
-                            )}
-                          </Button>
-                        </Space>
-                      ),
-                    },
-                  ]}
-                />
-              </div>
-            ) : null}
-            {unmatchedRows.length > 0 ? (
-              <div>
-                <p className="mb-2 px-3 text-sm font-medium">
-                  {t('pages.hr.attendance.importModal.rejectedSection')} (
-                  {unmatchedRows.length})
+                              await listQuery.refetch();
+                            } catch (error) {
+                              message.error(
+                                error instanceof ApiRequestError
+                                  ? error.message
+                                  : t(
+                                      'pages.hr.attendance.importModal.missingResolveFailed',
+                                    ),
+                              );
+                            } finally {
+                              setMissingResolvingId(null);
+                            }
+                          })();
+                        }}
+                      />
+                      <Input
+                        size="small"
+                        className="erp-att-missing-note-input"
+                        placeholder={t(
+                          'pages.hr.attendance.importModal.missingPresentReasonPlaceholder',
+                        )}
+                        value={missingNotes[row.id] ?? ''}
+                        onChange={(event) => {
+                          const note = event.target.value;
+                          setMissingNotes((prev) => ({
+                            ...prev,
+                            [row.id]: note,
+                          }));
+                        }}
+                      />
+                      <Button
+                        type="link"
+                        size="small"
+                        className="erp-att-missing-site-link"
+                        onClick={() => {
+                          setMissingScheduleTarget({
+                            id: row.userId,
+                            name: formatUserName(row.user),
+                          });
+                        }}
+                      >
+                        {t(
+                          'pages.hr.attendance.importModal.submitSiteAssignment',
+                        )}
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+
+          {unmatchedRows.length > 0 ? (
+            <div className="erp-att-missing-unmatched">
+              <div className="erp-att-missing-unmatched-header">
+                <h3 className="erp-att-missing-unmatched-title">
+                  {t('pages.hr.attendance.importModal.missingUnmatchedTitle')}
+                  <span className="erp-att-missing-card-count">
+                    {unmatchedRows.length}
+                  </span>
+                </h3>
+                <p className="erp-att-missing-card-desc">
+                  {t('pages.hr.attendance.importModal.missingUnmatchedHint')}
                 </p>
-                <div className="min-w-0 overflow-x-auto">
-                  <Table
-                    size="small"
-                    rowKey="id"
-                    pagination={false}
-                    dataSource={unmatchedRows}
-                    scroll={{ x: 'max-content' }}
-                    columns={[
-                      {
-                        title: t(
-                          'pages.hr.attendance.importModal.colAttendanceName',
-                        ),
-                        dataIndex: 'attendanceName',
-                        key: 'attendanceName',
-                      },
-                      {
-                        title: t(
-                          'pages.hr.attendance.importModal.colIdInSystem',
-                        ),
-                        dataIndex: 'attendanceId',
-                        key: 'attendanceId',
-                      },
-                      {
-                        title: t('pages.hr.attendance.importModal.colReason'),
-                        dataIndex: 'status',
-                        key: 'status',
-                      },
-                    ]}
-                  />
-                </div>
               </div>
-            ) : null}
-          </div>
-        </div>
+              <ul className="erp-att-missing-list erp-att-missing-list--compact">
+                {unmatchedRows.map((row) => (
+                  <li key={row.id} className="erp-att-missing-row">
+                    <div className="erp-att-missing-row-identity">
+                      <div className="erp-att-missing-row-name">
+                        {row.attendanceName}
+                      </div>
+                      <div className="erp-att-missing-row-meta">
+                        {row.attendanceId ? (
+                          <span className="erp-att-missing-code">
+                            {row.attendanceId}
+                          </span>
+                        ) : null}
+                        {row.status ? (
+                          <span className="erp-att-missing-coverage erp-att-missing-coverage--empty">
+                            {row.status}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       <AttendanceScanReviewSection

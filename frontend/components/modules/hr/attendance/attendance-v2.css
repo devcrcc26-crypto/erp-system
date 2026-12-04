@@ -1987,6 +1987,201 @@
   }
 }
 
+/* ── Not in attendance file (review page) ── */
+
+.erp-attendance-v2 .erp-att-missing-card {
+  margin-top: 16px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 16px rgba(16, 24, 40, 0.06);
+}
+
+.erp-attendance-v2 .erp-att-missing-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.erp-attendance-v2 .erp-att-missing-card-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.erp-attendance-v2 .erp-att-missing-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.erp-attendance-v2 .erp-att-missing-card-count {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: #fff7ed;
+  padding: 1px 8px;
+  color: #9a3412;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.erp-attendance-v2 .erp-att-missing-card-desc {
+  margin: 2px 0 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.erp-attendance-v2 .erp-att-missing-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.erp-attendance-v2 .erp-att-missing-list--compact .erp-att-missing-row {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.erp-attendance-v2 .erp-att-missing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 20px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.erp-attendance-v2 .erp-att-missing-list > .erp-att-missing-row:first-child {
+  border-top: none;
+}
+
+.erp-attendance-v2 .erp-att-missing-row-identity {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.erp-attendance-v2 .erp-att-missing-row-name {
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-attendance-v2 .erp-att-missing-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 4px;
+}
+
+.erp-attendance-v2 .erp-att-missing-code {
+  border-radius: 6px;
+  background: #f1f5f9;
+  padding: 1px 6px;
+  color: #334155;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+}
+
+.erp-attendance-v2 .erp-att-missing-coverage {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: #ecfdf5;
+  padding: 1px 8px;
+  color: #047857;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.erp-attendance-v2 .erp-att-missing-coverage--empty {
+  background: #f8fafc;
+  color: #64748b;
+  font-weight: 400;
+}
+
+.erp-attendance-v2 .erp-att-missing-row-actions {
+  display: flex;
+  flex: 1 1 280px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.erp-attendance-v2 .erp-att-missing-resolve-select {
+  width: min(100%, 180px);
+}
+
+.erp-attendance-v2 .erp-att-missing-note-input {
+  width: min(100%, 220px);
+}
+
+.erp-attendance-v2 .erp-att-missing-site-link {
+  height: auto;
+  padding: 0;
+  font-size: 12px;
+}
+
+.erp-attendance-v2 .erp-att-missing-unmatched {
+  border-top: 1px solid #f1f5f9;
+  background: #f8fafc;
+}
+
+.erp-attendance-v2 .erp-att-missing-unmatched-header {
+  padding: 14px 20px 4px;
+}
+
+.erp-attendance-v2 .erp-att-missing-unmatched-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.erp-attendance-v2 .erp-att-missing-unmatched .erp-att-missing-card-count {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+@media (max-width: 767px) {
+  .erp-attendance-v2 .erp-att-missing-row-actions {
+    justify-content: stretch;
+  }
+
+  .erp-attendance-v2 .erp-att-missing-resolve-select,
+  .erp-attendance-v2 .erp-att-missing-note-input {
+    width: 100%;
+  }
+}
+
 /* ── Scan review section (AttendanceScanReviewSection.tsx) ── */
 
 .erp-attendance-v2 .erp-att-scan-card.erp-pro-card {
