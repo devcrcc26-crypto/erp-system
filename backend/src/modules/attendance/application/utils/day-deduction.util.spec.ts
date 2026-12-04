@@ -1755,6 +1755,19 @@ describe('dayDeduction - missingPunchCountsAsHalfAbsent policy', () => {
     expect(r).toMatchObject({ deduction: 0, status: 'PRESENT', earlyDepartureBand: 'COVERED_APPROVED' });
   });
 
+  it('no scans + approved field movement (first-tier or full) → PRESENT 0', () => {
+    const r = dayDeduction(
+      monday,
+      noScans,
+      emptyContext({ fieldMovementCoverage: () => 'APPROVED' }),
+    );
+    expect(r).toMatchObject({
+      deduction: 0,
+      status: 'PRESENT',
+      earlyDepartureBand: 'COVERED_APPROVED',
+    });
+  });
+
   it('policy false: early departure is not evaluated when clock-out is missing; both punches still are', () => {
     const context = emptyContext({
       missingPunchCountsAsHalfAbsent: false,

@@ -454,11 +454,29 @@ function dutyDayPunchDeduction(
 ): DayDeductionResult {
   const hasClockIn = Boolean(day.clockIn);
   const hasClockOut = Boolean(day.clockOut);
+  const fm = context.fieldMovementCoverage(date);
 
   // Full absence on any WORKING / HALF_DAY duty day (Saturday = 1, same as weekday).
+  // Approved / first-tier field movement covers the day the same way leave and
+  // WFH do — including FIELD_VISIT days with no scanner punches. Later payroll
+  // rejection is fixed on a correction payroll, not by withholding coverage here.
   if (!hasClockIn && !hasClockOut) {
     if (context.isEnrolmentGrace?.(date)) {
       return { deduction: 0, status: 'ENROLMENT_GRACE' };
+    }
+    if (fm === 'APPROVED') {
+      return withCoverage(
+        {
+          deduction: 0,
+          status: 'PRESENT',
+          siteName: siteName ?? null,
+          earlyDepartureBand: 'COVERED_APPROVED',
+          earlyDepartureWouldDeduct: 0,
+        },
+        date,
+        context,
+        'FIELD_MOVEMENT',
+      );
     }
     return { deduction: 1, status: 'ABSENT' };
   }
@@ -466,7 +484,6 @@ function dutyDayPunchDeduction(
   const missingClockIn = !hasClockIn && hasClockOut;
   const missingClockOut =
     hasClockIn && !hasClockOut && !day.isLastExportDay;
-  const fm = context.fieldMovementCoverage(date);
 
   // Missing punch: 0.5 unless APPROVED field movement covers the day.
   // Never stack with early-departure on the same day.
@@ -586,6 +603,22 @@ function scanOnlyDayDeduction(
   if (!scan) {
     if (context.isEnrolmentGrace?.(date)) {
       return { deduction: 0, status: 'ENROLMENT_GRACE', scanOnly: true };
+    }
+    // Same first-tier / fully approved FM coverage as duty days with no punches.
+    if (context.fieldMovementCoverage(date) === 'APPROVED') {
+      return withCoverage(
+        {
+          deduction: 0,
+          status: 'PRESENT',
+          siteName: siteName ?? null,
+          scanOnly: true,
+          earlyDepartureBand: 'COVERED_APPROVED',
+          earlyDepartureWouldDeduct: 0,
+        },
+        date,
+        context,
+        'FIELD_MOVEMENT',
+      );
     }
     return { deduction: 1, status: 'ABSENT', scanOnly: true };
   }

@@ -175,6 +175,21 @@ describe('SCAN_ONLY work schedule - dayDeduction', () => {
     ).toMatchObject({ status: 'PRESENT', deduction: 0 });
   });
 
+  it('no scan + approved field movement → PRESENT 0 on SCAN_ONLY', () => {
+    expect(
+      dayDeduction(
+        MONDAY,
+        scans(MONDAY, null, null),
+        scanOnlyContext({ fieldMovementCoverage: () => 'APPROVED' }),
+      ),
+    ).toMatchObject({
+      status: 'PRESENT',
+      deduction: 0,
+      scanOnly: true,
+      earlyDepartureBand: 'COVERED_APPROVED',
+    });
+  });
+
   // Since 4438a06f approved unpaid leave has its own status (UNPAID_LEAVE, counted in
   // unpaidLeaveDays, not absentDays). A plain no-scan duty day is still ABSENT.
   it('no scan + approved unpaid leave → UNPAID_LEAVE 1', () => {

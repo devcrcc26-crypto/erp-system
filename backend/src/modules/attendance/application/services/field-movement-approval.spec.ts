@@ -136,6 +136,57 @@ describe('field movement approval - deduction coverage', () => {
     expect(result.deduction).toBe(0.5);
     expect(result.status).toBe('FIELD_MOVEMENT_PENDING');
   });
+
+  it('no punches + APPROVED field movement (incl. first-tier) → PRESENT 0', () => {
+    const date = d(2026, 8, 14);
+    const context = buildDayDeductionContext(employee, {
+      holidays: [],
+      wfhDays: [],
+      approvedLeavePortions: new Map(),
+      unpaidLeavePortions: new Map(),
+      fieldMovementByDate: new Map([['2026-08-14', 'APPROVED']]),
+      earlyDepartureWaiverByDate: new Map([['2026-08-14', 'APPROVED']]),
+      siteAssignments: [],
+    });
+    const input = dailyLogToDeductionInput({
+      date,
+      clockInLocal: null,
+      clockOutLocal: null,
+      correctedClockInLocal: null,
+      correctedClockOutLocal: null,
+      isLastExportDay: false,
+      scheduledEnd: '17:30',
+    });
+    const result = dayDeduction(date, input, context);
+    expect(result.deduction).toBe(0);
+    expect(result.status).toBe('PRESENT');
+    expect(result.earlyDepartureBand).toBe('COVERED_APPROVED');
+  });
+
+  it('no punches + PENDING field movement (no first-tier) → ABSENT 1', () => {
+    const date = d(2026, 8, 14);
+    const context = buildDayDeductionContext(employee, {
+      holidays: [],
+      wfhDays: [],
+      approvedLeavePortions: new Map(),
+      unpaidLeavePortions: new Map(),
+      fieldMovementByDate: new Map([['2026-08-14', 'PENDING']]),
+      earlyDepartureWaiverByDate: new Map([['2026-08-14', 'PENDING']]),
+      siteAssignments: [],
+    });
+    const input = dailyLogToDeductionInput({
+      date,
+      clockInLocal: null,
+      clockOutLocal: null,
+      correctedClockInLocal: null,
+      correctedClockOutLocal: null,
+      isLastExportDay: false,
+      scheduledEnd: '17:30',
+    });
+    const result = dayDeduction(date, input, context);
+    expect(result.deduction).toBe(1);
+    expect(result.status).toBe('ABSENT');
+  });
 });
 
 describe('field movement approval - AUTO_APPROVE_ALL path', () => {

@@ -331,6 +331,33 @@ describe('first-tier approval attendance coverage', () => {
     expect(pending.coverageState).toBeUndefined();
   });
 
+  it('field movement FIELD_VISIT with no punches + tier 1 approved → PRESENT (0)', async () => {
+    const logIds = new Map([[DUTY_KEY, 'daily-log-1']]);
+    const covered = await evaluate(
+      {
+        fieldMovementEntries: [
+          {
+            dailyLogId: 'daily-log-1',
+            reason: 'FIELD_VISIT',
+            status: 'SUBMITTED',
+            log: {
+              id: 'fm-log-visit',
+              status: 'SUBMITTED',
+              approvalRequestId: 'ar-fm-visit',
+              approvalRequest: { status: 'IN_REVIEW', tiers: firstTierApproved },
+            },
+          },
+        ],
+      },
+      { clockIn: null, clockOut: null },
+      logIds,
+    );
+    expect(covered.status).toBe('PRESENT');
+    expect(covered.deduction).toBe(0);
+    expect(covered.coverageState).toBe('FIRST_TIER_APPROVED');
+    expect(covered.coverageRequestId).toBe('ar-fm-visit');
+  });
+
   it('unresolved conditional approval does not cover; resolved conditions do', async () => {
     const unresolved = await evaluate({
       openLeave: [
