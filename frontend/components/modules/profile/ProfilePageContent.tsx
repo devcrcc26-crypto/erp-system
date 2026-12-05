@@ -44,6 +44,7 @@ import ProfileContractTab from '@/components/modules/profile/ProfileContractTab'
 import ProfileContractPeriodSelect from '@/components/modules/profile/ProfileContractPeriodSelect';
 import ProfileWorkScheduleTab from '@/components/modules/profile/ProfileWorkScheduleTab';
 import {
+  ProfileNotice,
   ProfileSection,
   displayText,
 } from '@/components/modules/profile/profile-display';
@@ -502,10 +503,10 @@ export default function ProfilePageContent(): React.ReactNode {
             </div>
 
             {prefsError && (
-              <Alert type="error" showIcon title={prefsError} className="!mb-3" />
+              <ProfileNotice tone="error" title={prefsError} className="!mb-3" />
             )}
             {prefsSuccess && (
-              <Alert type="success" showIcon title={prefsSuccess} className="!mb-3" />
+              <ProfileNotice tone="success" title={prefsSuccess} className="!mb-3" />
             )}
 
             <Button type="primary" htmlType="submit" loading={updateProfile.isPending}>
@@ -601,10 +602,10 @@ export default function ProfilePageContent(): React.ReactNode {
                 </Form.Item>
                 <DemoEmailWarning email={watchedNewEmail} />
                 {emailError && (
-                  <Alert type="error" showIcon title={emailError} className="!mb-3" />
+                  <ProfileNotice tone="error" title={emailError} className="!mb-3" />
                 )}
                 {emailSuccess && (
-                  <Alert type="success" showIcon title={emailSuccess} className="!mb-3" />
+                  <ProfileNotice tone="success" title={emailSuccess} className="!mb-3" />
                 )}
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -676,12 +677,11 @@ export default function ProfilePageContent(): React.ReactNode {
               </div>
 
               {passwordError && (
-                <Alert type="error" showIcon title={passwordError} className="!mb-3" />
+                <ProfileNotice tone="error" title={passwordError} className="!mb-3" />
               )}
               {passwordSuccess && (
-                <Alert
-                  type="success"
-                  showIcon
+                <ProfileNotice
+                  tone="success"
                   title={passwordSuccess}
                   className="!mb-3"
                 />
@@ -723,14 +723,14 @@ export default function ProfilePageContent(): React.ReactNode {
     switch (tab) {
       case 'leave':
         return (
-          <>
+          <div className="flex flex-col gap-4">
             <EmployeeLeaveProfileSection
               mode="self"
               hideCreateAction
               {...periodProps}
             />
             <EmployeeSiteAssignmentsSection employeeId={currentProfile.id} />
-          </>
+          </div>
         );
       case 'overtime':
         return (
@@ -801,6 +801,7 @@ export default function ProfilePageContent(): React.ReactNode {
         return (
           <MyEvaluationsPageContent
             contractPeriod={contractPeriod.selected}
+            embedded
           />
         );
       case 'account':

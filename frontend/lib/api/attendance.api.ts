@@ -44,6 +44,8 @@ import type {
   FlaggedDaysResponse,
   ListFieldMovementLogsParams,
   MyAttendanceResponse,
+  ProfileAttendanceMonthDays,
+  ProfileAttendanceYear,
   ReviewScanFlagDto,
   UnlockAttendanceMonthDto,
 } from '@/lib/api/attendance.types';
@@ -113,14 +115,29 @@ export async function getMyAttendance(
 }
 
 /**
- * HR year profile for a specific employee.
+ * Profile Attendance tab: leave, absent and late days per month (no payroll
+ * figures). Self, HR, or the employee's supervisor.
  */
-export async function getEmployeeAttendance(
+export async function getProfileAttendanceYear(
   employeeId: string,
   year: number,
-): Promise<MyAttendanceResponse> {
-  return apiGet<MyAttendanceResponse>(
-    `${ATTENDANCE_PATH}/${employeeId}/year/${year}`,
+): Promise<ProfileAttendanceYear> {
+  return apiGet<ProfileAttendanceYear>(
+    `${ATTENDANCE_PATH}/profile/${encodeURIComponent(employeeId)}/year/${year}`,
+  );
+}
+
+/**
+ * Profile Attendance tab: resolved day statuses for one month (no payroll
+ * figures). `processed` is false until HR has processed the month.
+ */
+export async function getProfileAttendanceMonth(
+  employeeId: string,
+  month: number,
+  year: number,
+): Promise<ProfileAttendanceMonthDays> {
+  return apiGet<ProfileAttendanceMonthDays>(
+    `${ATTENDANCE_PATH}/profile/${encodeURIComponent(employeeId)}/month/${month}/year/${year}`,
   );
 }
 

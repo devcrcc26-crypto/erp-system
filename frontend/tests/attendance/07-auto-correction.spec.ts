@@ -80,7 +80,7 @@ test.describe('07 â€?Auto-correction after FM approval', () => {
   }) => {
     await loginAsSamuel(page);
     await goToProfileAttendance(page, TEST_MONTH, TEST_YEAR);
-    const banner = page.getByText(/day\(s\) requiring explanation/i);
+    const banner = page.getByText(/need an explanation/i);
     // May still be visible if not all flags resolved
     const visible = await banner.isVisible().catch(() => false);
     test.info().annotations.push({

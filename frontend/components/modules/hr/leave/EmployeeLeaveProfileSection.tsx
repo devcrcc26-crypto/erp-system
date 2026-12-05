@@ -1,8 +1,9 @@
 'use client';
 import { accent } from '@/lib/theme/accent';
+import { tokens } from '@/lib/theme/tokens';
 
 import { useEffect, useMemo } from 'react';
-import { Alert, Button, Spin, type TableProps } from 'antd';
+import { Button, Spin, type TableProps } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useRouter } from 'next/navigation';
 import { CalendarDays } from 'lucide-react';
@@ -10,6 +11,10 @@ import DataTable from '@/components/ui/DataTable/DataTable';
 import StatusBadge from '@/components/ui/StatusBadge/StatusBadge';
 import TableEmptyState from '@/components/ui/TableEmptyState';
 import ProfileContractPeriodSelect from '@/components/modules/profile/ProfileContractPeriodSelect';
+import {
+  ProfileNotice,
+  ProfileSection,
+} from '@/components/modules/profile/profile-display';
 import { useCanViewHr } from '@/hooks/use-auth-capabilities';
 import { useEpcTranslation } from '@/hooks/use-epc-translation';
 import { useProfileContractPeriod } from '@/hooks/use-profile-contract-period';
@@ -68,56 +73,30 @@ interface EmployeeLeaveProfileSectionProps {
   hidePeriodControl?: boolean;
 }
 
+/** Leave-type dot colours (design tokens). Values themselves stay neutral. */
 const BALANCE_ACCENT: Record<string, string> = {
   ANNUAL: accent.primary,
-  MATERNITY: '#be185d',
-  PATERNITY: '#0f766e',
-  SICK: '#2563eb',
+  MATERNITY: tokens.colorCoral400,
+  PATERNITY: tokens.colorCyan400,
+  SICK: tokens.colorGreen400,
 };
-
-function LeaveProfileSection({
-  title,
-  action,
-  children,
-  bodyClassName = '',
-}: {
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-  bodyClassName?: string;
-}): React.ReactNode {
-  return (
-    <div className="erp-employee-section">
-      <div className="erp-employee-section-header">
-        <h3 className="erp-employee-section-title">{title}</h3>
-        {action ? <div className="erp-employee-section-extra">{action}</div> : null}
-      </div>
-      <div className={`erp-employee-section-body ${bodyClassName}`.trim()}>
-        {children}
-      </div>
-    </div>
-  );
-}
 
 function BalanceFact({
   label,
   value,
   emphasize = false,
-  accentColor,
 }: {
   label: string;
   value: number;
   emphasize?: boolean;
-  accentColor?: string;
 }): React.ReactNode {
   return (
     <div className="erp-leave-balance-fact">
       <span className="erp-leave-balance-fact-label">{label}</span>
       <span
-        className={`erp-leave-balance-fact-value${
+        className={`erp-leave-balance-fact-value tabular-nums${
           emphasize ? ' erp-leave-balance-fact-value--emphasis' : ''
         }`}
-        style={emphasize && accentColor ? { color: accentColor } : undefined}
       >
         {value}
       </span>
@@ -135,9 +114,12 @@ function BalanceTile({
   balance: LeaveBalance;
 }): React.ReactNode {
   const { t } = useEpcTranslation();
-  const accentColor = BALANCE_ACCENT[leaveType] ?? '#64748b';
   const remaining = balance.remaining;
   const isLow = remaining <= LOW_BALANCE_THRESHOLD;
+  // A low balance turns the dot red; the tile and numbers stay neutral.
+  const accentColor = isLow
+    ? tokens.colorRed400
+    : (BALANCE_ACCENT[leaveType] ?? 'var(--erp-n-400)');
 
   return (
     <article
@@ -166,7 +148,6 @@ function BalanceTile({
           label={t('hr.labels.available')}
           value={remaining}
           emphasize
-          accentColor={isLow ? '#b42318' : accentColor}
         />
       </div>
     </article>
@@ -477,24 +458,20 @@ export default function EmployeeLeaveProfileSection({
     <div className="erp-leave-profile">
       {/* TODO: re-enable when leave balances are verified — also show for isSelf */}
       {showBalances ? (
-        <LeaveProfileSection
+        <ProfileSection
           title={t('hr.section.leaveBalance')}
-          action={periodControl}
+          extra={periodControl}
         >
           {balancesError ? (
-            <Alert type="error" showIcon title={errorMessage(balancesError)} />
+            <ProfileNotice tone="error" title={errorMessage(balancesError)} />
           ) : balancesLoading ? (
             <div className="flex justify-center py-10">
               <Spin />
             </div>
           ) : periodOptions.length === 0 && !periodsLoading ? (
-            <Alert
-              type="info"
-              showIcon
-              title={t('hr.leave.noContractPeriods')}
-            />
+            <ProfileNotice title={t('hr.leave.noContractPeriods')} />
           ) : displayBalances.length === 0 ? (
-            <Alert type="info" showIcon title={t('hr.leave.noBalance')} />
+            <ProfileNotice title={t('hr.leave.noBalance')} />
           ) : (
             <div className="flex flex-col gap-3">
               {leaveYearRange ? (
@@ -517,17 +494,17 @@ export default function EmployeeLeaveProfileSection({
               </div>
             </div>
           )}
-        </LeaveProfileSection>
+        </ProfileSection>
       ) : null}
 
-      <LeaveProfileSection
+      <ProfileSection
         title={t('hr.leave.historyTitle')}
-        action={historyAction}
+        extra={historyAction}
         bodyClassName="erp-employee-section-body--flush"
       >
         {historyError ? (
           <div className="p-4">
-            <Alert type="error" showIcon title={errorMessage(historyError)} />
+            <ProfileNotice tone="error" title={errorMessage(historyError)} />
           </div>
         ) : (
           <DataTable<LeaveRequestListItem>
@@ -561,7 +538,7 @@ export default function EmployeeLeaveProfileSection({
             }}
           />
         )}
-      </LeaveProfileSection>
+      </ProfileSection>
     </div>
   );
 }

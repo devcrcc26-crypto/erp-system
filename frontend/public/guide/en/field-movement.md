@@ -22,7 +22,7 @@ You can explain days once HR has processed that month's attendance. When HR appr
 2. Click **Field Movement / Early Departure Log**. The form has three steps: **Choose month**, **Explain days** and **Review & submit**.
 
 
-> **Note:** You can also start from **My Profile** → **Attendance**. When a month has flagged days, a banner there has a **Submit Explanation** button.
+> **Note:** You can also start from **My Profile** → **Attendance**. When a month has flagged days, a notice there has a **Submit explanation** button.
 
 ## Step 1 — Choose month
 

@@ -1,10 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Alert, Button, Spin } from 'antd';
+import { Button, Spin } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { MapPin } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import {
+  ProfileNotice,
+  ProfileSection,
+} from '@/components/modules/profile/profile-display';
 import DataTable from '@/components/ui/DataTable/DataTable';
 import StatusBadge from '@/components/ui/StatusBadge/StatusBadge';
 import TableEmptyState from '@/components/ui/TableEmptyState';
@@ -127,12 +131,10 @@ export default function EmployeeSiteAssignmentsSection({
   }
 
   return (
-    <div className="erp-employee-section mt-5">
-      <div className="erp-employee-section-header">
-        <h3 className="erp-employee-section-title">
-          {t('pages.hr.siteAssignments.profileSectionTitle')}
-        </h3>
-        {canShowNewRequest ? (
+    <ProfileSection
+      title={t('pages.hr.siteAssignments.profileSectionTitle')}
+      extra={
+        canShowNewRequest ? (
           <Button
             type="link"
             size="small"
@@ -141,47 +143,47 @@ export default function EmployeeSiteAssignmentsSection({
           >
             {t('pages.hr.siteAssignments.newRequest')}
           </Button>
-        ) : null}
-      </div>
-      <div className="erp-employee-section-body erp-employee-section-body--flush">
-        {query.isError ? (
-          <div className="p-4">
-            <Alert type="error" showIcon title={errorMessage(query.error)} />
-          </div>
-        ) : query.isLoading && !query.data ? (
-          <div className="flex justify-center py-10">
-            <Spin />
-          </div>
-        ) : (
-          <DataTable<SiteAssignmentListItem>
-            rowKey="id"
-            size="small"
-            className="erp-pro-table erp-users-table erp-leave-history-table"
-            loading={query.isLoading}
-            columns={columns}
-            dataSource={historyRows}
-            onRow={(record) => ({
-              onClick: () => router.push(`/hr/site-assignments/${record.id}`),
-              style: { cursor: 'pointer' },
-            })}
-            pagination={{
-              current: historyMeta.page,
-              pageSize: historyMeta.limit,
-              total: historyMeta.total,
-              showSizeChanger: false,
-              onChange: (page) => setHistoryPage(page),
-            }}
-            locale={{
-              emptyText: (
-                <TableEmptyState
-                  icon={<MapPin size={28} strokeWidth={1.5} />}
-                  title={t('pages.hr.siteAssignments.empty')}
-                />
-              ),
-            }}
-          />
-        )}
-      </div>
-    </div>
+        ) : null
+      }
+      bodyClassName="erp-employee-section-body--flush"
+    >
+      {query.isError ? (
+        <div className="p-4">
+          <ProfileNotice tone="error" title={errorMessage(query.error)} />
+        </div>
+      ) : query.isLoading && !query.data ? (
+        <div className="flex justify-center py-10">
+          <Spin />
+        </div>
+      ) : (
+        <DataTable<SiteAssignmentListItem>
+          rowKey="id"
+          size="small"
+          className="erp-pro-table erp-users-table erp-leave-history-table"
+          loading={query.isLoading}
+          columns={columns}
+          dataSource={historyRows}
+          onRow={(record) => ({
+            onClick: () => router.push(`/hr/site-assignments/${record.id}`),
+            style: { cursor: 'pointer' },
+          })}
+          pagination={{
+            current: historyMeta.page,
+            pageSize: historyMeta.limit,
+            total: historyMeta.total,
+            showSizeChanger: false,
+            onChange: (page) => setHistoryPage(page),
+          }}
+          locale={{
+            emptyText: (
+              <TableEmptyState
+                icon={<MapPin size={28} strokeWidth={1.5} />}
+                title={t('pages.hr.siteAssignments.empty')}
+              />
+            ),
+          }}
+        />
+      )}
+    </ProfileSection>
   );
 }

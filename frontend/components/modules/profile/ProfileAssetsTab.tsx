@@ -1,12 +1,13 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Alert, Spin } from 'antd';
+import { Spin } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { Package } from 'lucide-react';
 import CompanyAssetPhoto from '@/components/modules/hr/company-asset/CompanyAssetPhoto';
 import {
   ProfileEmptyState,
+  ProfileNotice,
   ProfileSection,
 } from '@/components/modules/profile/profile-display';
 import DataTable from '@/components/ui/DataTable/DataTable';
@@ -111,13 +112,16 @@ export default function ProfileAssetsTab({
   );
 
   return (
-    <ProfileSection title={t('profile.assetsTitle')}>
+    <ProfileSection
+      title={t('profile.assetsTitle')}
+      bodyClassName={assets.length > 0 ? 'erp-employee-section-body--flush' : ''}
+    >
       {assetsQuery.isLoading ? (
         <div className="flex justify-center py-10">
           <Spin />
         </div>
       ) : assetsQuery.isError ? (
-        <Alert type="error" showIcon title={t('profile.assetsLoadError')} />
+        <ProfileNotice tone="error" title={t('profile.assetsLoadError')} />
       ) : assets.length === 0 ? (
         <ProfileEmptyState
           icon={<Package size={22} strokeWidth={1.6} />}

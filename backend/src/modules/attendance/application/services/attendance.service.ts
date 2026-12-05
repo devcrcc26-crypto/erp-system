@@ -152,7 +152,14 @@ import {
 import {
   attachCoverageNotesToDailyLogs,
   mapFirstTierCoverageNotesByRequestId,
+  type AttendanceDailyLogCoverageNote,
 } from '../utils/attendance-daily-log-coverage-note.util';
+import {
+  toProfileAttendanceMonthDays,
+  toProfileAttendanceMonths,
+  type ProfileAttendanceMonthDays,
+  type ProfileAttendanceYear,
+} from '../utils/attendance-profile.mapper';
 import {
   dateToYyyyMmDd,
   getApprovedLeaveSummariesForEmployees,
@@ -3458,6 +3465,92 @@ export class AttendanceService
     year: number,
     companyId: string,
   ): Promise<unknown> {
+    const loaded = await this.loadEmployeeDailyLogs(
+      employeeId,
+      month,
+      year,
+      companyId,
+    );
+    if (!loaded) {
+      throw new NotFoundException('Attendance record not found');
+    }
+    return loaded;
+  }
+
+  /**
+   * Employee profile, Attendance tab: month rows (leave, absent, late counts
+   * from the stored day statuses). Carries no payroll figures; see
+   * attendance-profile.mapper.ts.
+   */
+  async getProfileAttendanceYear(
+    employeeId: string,
+    companyId: string,
+    year: number,
+  ): Promise<ProfileAttendanceYear> {
+    const records = await this.prisma.attendanceRecord.findMany({
+      where: { companyId, employeeId, year },
+      orderBy: { month: 'asc' },
+      select: {
+        month: true,
+        year: true,
+        flaggedDays: true,
+        resolvedDays: true,
+        dailyLogs: {
+          select: {
+            dayStatus: true,
+            isLate: true,
+            isWeekend: true,
+            isHoliday: true,
+          },
+        },
+      },
+    });
+    return {
+      employeeId,
+      year,
+      months: toProfileAttendanceMonths(records),
+    };
+  }
+
+  /**
+   * Employee profile, Attendance tab: day-by-day rows for one month. Loads
+   * through the same path as the review drawer (stored dayStatus, coverage
+   * notes, review coverage) and keeps only the profile-safe fields.
+   */
+  async getProfileAttendanceMonth(
+    employeeId: string,
+    month: number,
+    year: number,
+    companyId: string,
+  ): Promise<ProfileAttendanceMonthDays> {
+    const loaded = await this.loadEmployeeDailyLogs(
+      employeeId,
+      month,
+      year,
+      companyId,
+    );
+    if (!loaded) {
+      return toProfileAttendanceMonthDays(month, year, [], []);
+    }
+    return toProfileAttendanceMonthDays(
+      month,
+      year,
+      loaded.dailyLogs,
+      loaded.reviewCoverage,
+    );
+  }
+
+  /**
+   * Stored daily logs of one employee-month with first-tier coverage notes and
+   * review coverage. Shared by the review drawer and the employee profile.
+   * Returns null when the month has no attendance record.
+   */
+  private async loadEmployeeDailyLogs(
+    employeeId: string,
+    month: number,
+    year: number,
+    companyId: string,
+  ) {
     const record = await this.prisma.attendanceRecord.findUnique({
       where: {
         companyId_employeeId_month_year: {
@@ -3508,7 +3601,7 @@ export class AttendanceService
     });
 
     if (!record) {
-      throw new NotFoundException('Attendance record not found');
+      return null;
     }
 
     const reviewCoverage = await this.loadReviewCoverage(
@@ -3529,7 +3622,11 @@ export class AttendanceService
       ),
     ];
 
-    let dailyLogs = record.dailyLogs;
+    let dailyLogs: Array<
+      (typeof record.dailyLogs)[number] & {
+        coverageNote?: AttendanceDailyLogCoverageNote;
+      }
+    > = record.dailyLogs;
     if (coverageRequestIds.length > 0) {
       const approvalRequests = await this.prisma.approvalRequest.findMany({
         where: { companyId, id: { in: coverageRequestIds } },

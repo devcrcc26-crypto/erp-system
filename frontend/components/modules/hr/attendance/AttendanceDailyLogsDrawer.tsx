@@ -32,16 +32,22 @@ import {
   PlusOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import {
-  CheckCircle2,
-  LogIn,
-  LogOut,
-  Pencil,
-  TimerOff,
-} from 'lucide-react';
+import { CheckCircle2, Pencil } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import AttendanceReviewRecordModal from '@/components/modules/hr/attendance/AttendanceReviewRecordModal';
 import FirstTierCoverageBadge from '@/components/modules/hr/attendance/FirstTierCoverageBadge';
+import {
+  ClockCell,
+  DRAWER_PREFIX,
+  FLAG_CONFIG,
+  FLAG_KEYS,
+  STATUS_CONFIG,
+  isMutedDay,
+  resolveDayFlags,
+  resolveDayStatus,
+  type DayFlag,
+  type DayStatus,
+} from '@/components/modules/hr/attendance/attendance-day-display';
 import {
   REVIEW_RECORD_TYPES,
   ReviewRecordTypeIcon,
@@ -51,7 +57,6 @@ import { useEpcTranslation } from '@/hooks/use-epc-translation';
 import { ApiRequestError, toApiRequestError } from '@/lib/api/errors';
 import type {
   AttendanceDailyLog,
-  AttendanceDayFlag,
   AttendanceMonthStatus,
   AttendanceReviewCoverageItem,
   AttendanceReviewRecordType,
@@ -66,7 +71,6 @@ import { formatUserName } from '@/lib/utils/user-display';
 
 const REASON_MIN_LENGTH = 5;
 const RECORD_PREFIX = 'pages.hr.attendance.review.record';
-const DRAWER_PREFIX = 'pages.hr.attendance.dailyDrawer';
 /** Wide enough for one day row without horizontal scroll (phones go full width via CSS). */
 /** Wide enough for date · status · clocks · flags · deduction · records without header clash. */
 const DAILY_DRAWER_WIDTH = 980;
@@ -105,9 +109,6 @@ interface AddTarget {
   dates: string[];
 }
 
-type DayStatus = NonNullable<AttendanceDailyLog['dayStatus']>;
-type DayFlag = Exclude<AttendanceDayFlag, 'NONE'>;
-
 const AVATAR_COLORS = [
   'var(--color-teal-400)',
   'var(--color-blue-400)',
@@ -116,84 +117,6 @@ const AVATAR_COLORS = [
   'var(--color-blue-800)',
   'var(--color-red-400)',
 ] as const;
-
-const STATUS_CONFIG: Record<DayStatus, { color: string; labelKey: string }> = {
-  PRESENT: { color: 'success', labelKey: 'PRESENT' },
-  ABSENT: { color: 'error', labelKey: 'ABSENT' },
-  HALF_ABSENT: { color: 'warning', labelKey: 'HALF_ABSENT' },
-  SUNDAY: { color: 'default', labelKey: 'DAY_OFF' },
-  DAY_OFF: { color: 'default', labelKey: 'DAY_OFF' },
-  WORKED_ON_DAY_OFF: { color: 'cyan', labelKey: 'WORKED_ON_DAY_OFF' },
-  HOLIDAY: { color: 'processing', labelKey: 'HOLIDAY' },
-  WORK_FROM_HOME: { color: 'cyan', labelKey: 'WORK_FROM_HOME' },
-  ON_SITE: { color: 'geekblue', labelKey: 'ON_SITE' },
-  LEAVE: { color: 'purple', labelKey: 'LEAVE' },
-  UNPAID_LEAVE: { color: 'error', labelKey: 'UNPAID_LEAVE' },
-  FIELD_MOVEMENT_PENDING: {
-    color: 'orange',
-    labelKey: 'FIELD_MOVEMENT_PENDING',
-  },
-  ENROLMENT_GRACE: { color: 'blue', labelKey: 'ENROLMENT_GRACE' },
-  NOT_EMPLOYED: { color: 'default', labelKey: 'NOT_EMPLOYED' },
-  INACTIVE: { color: 'orange', labelKey: 'INACTIVE' },
-};
-
-/** Days where nobody is expected at the clock, so missing punches are not flagged. */
-const NO_PUNCH_EXPECTED = new Set<DayStatus>([
-  'NOT_EMPLOYED',
-  'INACTIVE',
-  'SUNDAY',
-  'DAY_OFF',
-  'WORKED_ON_DAY_OFF',
-  'HOLIDAY',
-  'LEAVE',
-  'UNPAID_LEAVE',
-  'WORK_FROM_HOME',
-  'ON_SITE',
-  'ENROLMENT_GRACE',
-]);
-
-/** Statuses rendered muted: nobody is expected to work. */
-const MUTED_STATUSES = new Set<DayStatus>([
-  'SUNDAY',
-  'DAY_OFF',
-  'HOLIDAY',
-  'NOT_EMPLOYED',
-  'INACTIVE',
-]);
-
-const FLAG_CONFIG: Record<
-  DayFlag,
-  { labelKey: string; className: string; icon: React.ReactNode }
-> = {
-  MISSING_CLOCK_IN: {
-    labelKey: `${DRAWER_PREFIX}.flagMissingClockIn`,
-    className: 'bg-red-50 text-red-700 ring-red-200',
-    icon: <LogIn size={12} strokeWidth={2.25} />,
-  },
-  MISSING_CLOCK_OUT: {
-    labelKey: `${DRAWER_PREFIX}.flagMissingClockOut`,
-    className: 'bg-amber-50 text-amber-800 ring-amber-200',
-    icon: <LogOut size={12} strokeWidth={2.25} />,
-  },
-  EARLY_LEAVE: {
-    labelKey: `${DRAWER_PREFIX}.flagEarlyLeave`,
-    className: 'bg-orange-50 text-orange-800 ring-orange-200',
-    icon: <TimerOff size={12} strokeWidth={2.25} />,
-  },
-  ON_LEAVE_BUT_SCANNED: {
-    labelKey: `${DRAWER_PREFIX}.flagOnLeaveButScanned`,
-    className: 'bg-violet-50 text-violet-800 ring-violet-200',
-    icon: <LogIn size={12} strokeWidth={2.25} />,
-  },
-  SCAN_AFTER_SEPARATION: {
-    labelKey: `${DRAWER_PREFIX}.flagScanAfterSeparation`,
-    className: 'bg-slate-100 text-slate-700 ring-slate-300',
-    icon: <LogIn size={12} strokeWidth={2.25} />,
-  },
-};
-
-const FLAG_KEYS = Object.keys(FLAG_CONFIG) as DayFlag[];
 
 /** One entry per distinct status label (SUNDAY and DAY_OFF share a label). */
 const LEGEND_STATUSES: Array<{ status: DayStatus; color: string; labelKey: string }> =
@@ -224,59 +147,12 @@ function avatarColor(seed: string): string {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-function resolveDayStatus(log: AttendanceDailyLog): DayStatus {
-  return log.dayStatus ?? 'PRESENT';
-}
-
-/**
- * Flags shown for a day: the stored review flag (which carries the resolved
- * state) plus any missing clock-in / clock-out on a day the employee was
- * expected at the clock, judged from the effective (corrected) times. The
- * stored flag holds one value, so a day missing both punches shows both here.
- */
-function resolveDayFlags(
-  log: AttendanceDailyLog,
-): Array<{ flag: DayFlag; resolved: boolean }> {
-  const stored = log.flag === 'NONE' ? null : log.flag;
-  const expected =
-    !log.isWeekend &&
-    !log.isHoliday &&
-    !NO_PUNCH_EXPECTED.has(resolveDayStatus(log));
-  const clockIn = log.correctedClockInLocal ?? log.clockInLocal;
-  const clockOut = log.correctedClockOutLocal ?? log.clockOutLocal;
-  const flags: Array<{ flag: DayFlag; resolved: boolean }> = [];
-  const push = (flag: DayFlag): void => {
-    flags.push({ flag, resolved: stored === flag && log.flagResolved });
-  };
-
-  if (stored === 'MISSING_CLOCK_IN' || (expected && !clockIn)) {
-    push('MISSING_CLOCK_IN');
-  }
-  if (
-    stored === 'MISSING_CLOCK_OUT' ||
-    (expected && !clockOut && !log.isLastExportDay)
-  ) {
-    push('MISSING_CLOCK_OUT');
-  }
-  if (stored === 'EARLY_LEAVE') {
-    push('EARLY_LEAVE');
-  }
-  if (stored === 'ON_LEAVE_BUT_SCANNED') {
-    push('ON_LEAVE_BUT_SCANNED');
-  }
-  if (stored === 'SCAN_AFTER_SEPARATION') {
-    push('SCAN_AFTER_SEPARATION');
-  }
-  return flags;
-}
-
 /** Weekend / holiday / day-off days are rendered muted; absences get a quiet edge. */
 function rowToneClass(log: AttendanceDailyLog): string {
-  const status = resolveDayStatus(log);
-  if (log.isHoliday || log.isWeekend || MUTED_STATUSES.has(status)) {
+  if (isMutedDay(log)) {
     return 'erp-att-day--muted';
   }
-  if (status === 'ABSENT') {
+  if (resolveDayStatus(log) === 'ABSENT') {
     return 'erp-att-day--absent';
   }
   return '';
@@ -307,49 +183,6 @@ function formatTimeValue(value: Dayjs | null | undefined): string | undefined {
     return undefined;
   }
   return value.format('HH:mm');
-}
-
-/**
- * Effective clock time. A corrected time carries a small pencil marker whose
- * tooltip shows the original scan.
- */
-function ClockCell({
-  original,
-  corrected,
-}: {
-  original: string | null | undefined;
-  corrected: string | null | undefined;
-}): React.ReactNode {
-  const { t } = useEpcTranslation();
-  const value = corrected || original;
-  if (!value) {
-    return <span className="erp-att-dash">-</span>;
-  }
-  return (
-    <span className="erp-att-clock">
-      <span className={corrected ? 'erp-att-clock-value--corrected' : undefined}>
-        {value}
-      </span>
-      {corrected ? (
-        <Tooltip
-          title={
-            original
-              ? t(`${DRAWER_PREFIX}.correctedFrom`, { time: original })
-              : t(`${DRAWER_PREFIX}.correctedMarker`)
-          }
-        >
-          <span
-            tabIndex={0}
-            role="img"
-            aria-label={t(`${DRAWER_PREFIX}.correctedMarker`)}
-            className="erp-att-corrected"
-          >
-            <Pencil size={10} strokeWidth={2.5} aria-hidden />
-          </span>
-        </Tooltip>
-      ) : null}
-    </span>
-  );
 }
 
 /** Icon-only flag with a tooltip carrying the label and any submitted explanation. */

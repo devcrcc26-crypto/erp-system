@@ -1,8 +1,9 @@
 'use client';
 import { accent } from '@/lib/theme/accent';
+import { tokens } from '@/lib/theme/tokens';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Spin } from 'antd';
+import { Button, Spin } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useRouter } from 'next/navigation';
 import { Clock } from 'lucide-react';
@@ -10,6 +11,11 @@ import DataTable from '@/components/ui/DataTable/DataTable';
 import StatusBadge from '@/components/ui/StatusBadge/StatusBadge';
 import TableEmptyState from '@/components/ui/TableEmptyState';
 import ProfileContractPeriodSelect from '@/components/modules/profile/ProfileContractPeriodSelect';
+import {
+  ProfileNotice,
+  ProfileSection,
+  ProfileStatCard,
+} from '@/components/modules/profile/profile-display';
 import {
   useCanCreateOvertime,
   useCanViewHr,
@@ -149,64 +155,6 @@ function addManualTotals(
     next.total += line.hours;
   }
   return next;
-}
-
-function OvertimeProfileSection({
-  title,
-  action,
-  children,
-  bodyClassName = '',
-}: {
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-  bodyClassName?: string;
-}): React.ReactNode {
-  return (
-    <div className="erp-employee-section">
-      <div className="erp-employee-section-header">
-        <h3 className="erp-employee-section-title">{title}</h3>
-        {action ? <div className="erp-employee-section-extra">{action}</div> : null}
-      </div>
-      <div className={`erp-employee-section-body ${bodyClassName}`.trim()}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function HoursTile({
-  label,
-  value,
-  accent,
-  meta,
-}: {
-  label: string;
-  value: string;
-  accent: string;
-  meta?: string;
-}): React.ReactNode {
-  return (
-    <article className="erp-leave-balance-card">
-      <div className="erp-leave-balance-card-head">
-        <span
-          className="erp-leave-balance-dot"
-          style={{ background: accent }}
-          aria-hidden
-        />
-        <p className="erp-leave-balance-label">{label}</p>
-      </div>
-      <p className="erp-leave-balance-value">
-        <span
-          className="erp-leave-balance-remaining"
-          style={{ color: '#0f172a' }}
-        >
-          {value}
-        </span>
-      </p>
-      {meta ? <p className="erp-leave-balance-meta">{meta}</p> : null}
-    </article>
-  );
 }
 
 /**
@@ -566,43 +514,43 @@ export default function EmployeeOvertimeProfileSection({
 
   return (
     <div className="erp-leave-profile erp-overtime-profile">
-      <OvertimeProfileSection
+      <ProfileSection
         title={t('hr.overtime.yearSummaryTitle')}
-        action={periodControl}
+        extra={periodControl}
       >
         {historyError ? (
-          <Alert type="error" showIcon title={errorMessage(historyError)} />
+          <ProfileNotice tone="error" title={errorMessage(historyError)} />
         ) : historyLoading ? (
           <div className="flex justify-center py-10">
             <Spin />
           </div>
         ) : (
           <div className="erp-leave-balance-grid">
-            <HoursTile
+            <ProfileStatCard
               label={t('hr.overtimeCategory.regular')}
               value={formatOvertimeHours(yearTotals.regular)}
-              accent={accent.primary}
+              dotColor={accent.primary}
             />
-            <HoursTile
+            <ProfileStatCard
               label={t('hr.overtimeCategory.night')}
               value={formatOvertimeHours(yearTotals.night)}
-              accent="#2563eb"
+              dotColor={tokens.colorCyan400}
             />
-            <HoursTile
+            <ProfileStatCard
               label={t('hr.overtimeCategory.weekend')}
               value={formatOvertimeHours(yearTotals.weekend)}
-              accent="#7c3aed"
+              dotColor={tokens.colorAmber400}
             />
-            <HoursTile
+            <ProfileStatCard
               label={t('hr.overtimeCategory.holiday')}
               value={formatOvertimeHours(yearTotals.holiday)}
-              accent="#be185d"
+              dotColor={tokens.colorCoral400}
             />
-            <HoursTile
+            <ProfileStatCard
               label={t('hr.overtimeCategory.total')}
               value={formatOvertimeHours(yearTotals.total)}
-              accent={accent.hover}
-              meta={t('hr.overtime.periodHoursSplit', {
+              dotColor={accent.hover}
+              hint={t('hr.overtime.periodHoursSplit', {
                 sheet: formatOvertimeHours(yearTotals.sheetHours),
                 manual: formatOvertimeHours(yearTotals.manualHours),
                 combined: formatOvertimeHours(yearTotals.total),
@@ -611,16 +559,16 @@ export default function EmployeeOvertimeProfileSection({
             />
           </div>
         )}
-      </OvertimeProfileSection>
+      </ProfileSection>
 
-      <OvertimeProfileSection
+      <ProfileSection
         title={t('hr.overtime.historyTitle')}
-        action={historyAction}
+        extra={historyAction}
         bodyClassName="erp-employee-section-body--flush"
       >
         {historyError ? (
           <div className="p-4">
-            <Alert type="error" showIcon title={errorMessage(historyError)} />
+            <ProfileNotice tone="error" title={errorMessage(historyError)} />
           </div>
         ) : (
           <DataTable<ProfileOtHistoryRow>
@@ -658,7 +606,7 @@ export default function EmployeeOvertimeProfileSection({
             }}
           />
         )}
-      </OvertimeProfileSection>
+      </ProfileSection>
     </div>
   );
 }

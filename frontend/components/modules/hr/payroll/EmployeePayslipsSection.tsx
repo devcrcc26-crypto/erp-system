@@ -2,11 +2,17 @@
 
 import './payroll-v2.css';
 import { useMemo, useState } from 'react';
-import { Button, Drawer, Spin, Table } from 'antd';
+import { Button, Drawer, Spin } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { DownloadOutlined } from '@ant-design/icons';
 import { ReceiptText } from 'lucide-react';
 import dayjs from 'dayjs';
+import {
+  ProfileEmptyState,
+  ProfileNotice,
+  ProfileSection,
+} from '@/components/modules/profile/profile-display';
+import DataTable from '@/components/ui/DataTable/DataTable';
 import { useAppMessage } from '@/hooks/use-app-message';
 import { useEpcTranslation } from '@/hooks/use-epc-translation';
 import { openPayslipPdf } from '@/lib/api/payroll';
@@ -82,28 +88,34 @@ export default function EmployeePayslipsSection({
     }
   }
 
+  const title = t('profile.payroll.title');
+
   if (query.isLoading) {
     return (
-      <div className="flex justify-center p-8">
-        <Spin />
-      </div>
+      <ProfileSection title={title}>
+        <div className="flex justify-center py-10">
+          <Spin />
+        </div>
+      </ProfileSection>
     );
   }
 
   if (query.isError) {
-    return <p className="m-0 text-sm">{t('profile.payroll.loadError')}</p>;
+    return (
+      <ProfileSection title={title}>
+        <ProfileNotice tone="error" title={t('profile.payroll.loadError')} />
+      </ProfileSection>
+    );
   }
 
   if (rows.length === 0) {
     return (
-      <div className="erp-payslips-v2">
-        <div className="erp-payslips-empty">
-          <span className="erp-payslips-empty-icon" aria-hidden>
-            <ReceiptText size={22} strokeWidth={1.75} />
-          </span>
-          <p className="m-0">{t('profile.payroll.empty')}</p>
-        </div>
-      </div>
+      <ProfileSection title={title}>
+        <ProfileEmptyState
+          icon={<ReceiptText size={22} strokeWidth={1.6} />}
+          message={t('profile.payroll.empty')}
+        />
+      </ProfileSection>
     );
   }
 
@@ -162,10 +174,15 @@ export default function EmployeePayslipsSection({
   ];
 
   return (
-    <div className="erp-payslips-v2">
-      <Table<EmployeePayslip>
+    <ProfileSection
+      title={title}
+      className="erp-payslips-v2"
+      bodyClassName="erp-employee-section-body--flush"
+    >
+      <DataTable<EmployeePayslip>
         rowKey="id"
         size="small"
+        className="erp-pro-table erp-users-table"
         pagination={false}
         columns={columns}
         dataSource={rows}
@@ -184,7 +201,7 @@ export default function EmployeePayslipsSection({
       >
         {selected ? <PayslipBreakdown payslip={selected} /> : null}
       </Drawer>
-    </div>
+    </ProfileSection>
   );
 }
 

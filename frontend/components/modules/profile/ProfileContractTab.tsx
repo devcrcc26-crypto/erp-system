@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Spin } from 'antd';
+import { Spin } from 'antd';
 import { FileSignature } from 'lucide-react';
 import StatusBadge from '@/components/ui/StatusBadge/StatusBadge';
 import { useEpcTranslation } from '@/hooks/use-epc-translation';
@@ -17,6 +17,7 @@ import {
   PROFILE_FIELD_GRID,
   ProfileEmptyState,
   ProfileField,
+  ProfileNotice,
   ProfileSection,
   displayText,
 } from '@/components/modules/profile/profile-display';
@@ -50,7 +51,7 @@ export default function ProfileContractTab({
           <Spin />
         </div>
       ) : contractQuery.isError ? (
-        <Alert type="error" showIcon title={t('profile.contractLoadError')} />
+        <ProfileNotice tone="error" title={t('profile.contractLoadError')} />
       ) : !contract ? (
         <ProfileEmptyState
           icon={<FileSignature size={22} strokeWidth={1.6} />}

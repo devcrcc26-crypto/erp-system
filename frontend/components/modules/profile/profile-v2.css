@@ -358,12 +358,14 @@
   min-width: 100% !important;
 }
 
-/* Payslips sit straight in the tab: frame them like the other tab cards. */
-.erp-profile-page .erp-employee-tab-panel > .erp-payslips-v2 > .ant-table-wrapper {
-  overflow: hidden;
-  border: 1px solid var(--color-card-border, var(--pv2-divider));
-  border-radius: 12px;
-  background: #ffffff;
+/* Payslips: same table header and row rhythm as the other tab tables. */
+.erp-profile-page.erp-profile-v2 .erp-payslips-v2 .ant-table-wrapper .ant-table-thead > tr > th {
+  text-transform: none;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-payslips-v2 .ant-table-wrapper .ant-table-tbody > tr > td {
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
 }
 
 /* Employment history: two flush tables, the second under a sub-header strip. */
@@ -384,4 +386,378 @@
   color: var(--color-text-heading, var(--erp-accent-hover));
   font-size: calc(13px * var(--erp-font-scale));
   font-weight: 650;
+}
+
+/* ══ Shared tab primitives (profile-display.tsx) ══════════════════════════
+ * Every tab uses the same section, stat card, notice and empty state so My
+ * Profile and the HR employee detail read like the redesigned pages: neutral
+ * surfaces, colour only on small badges, dots and icons, numbers right-aligned.
+ */
+
+/* Empty state: matches TableEmptyState (used inside tab tables). */
+.erp-profile-page.erp-profile-v2 .erp-profile-docs-empty {
+  gap: 4px;
+  padding: 32px 16px;
+  border: 0;
+  background: transparent;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-docs-empty-icon {
+  width: auto;
+  height: auto;
+  margin-bottom: 8px;
+  background: transparent;
+  color: var(--erp-n-500);
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-docs-empty-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-docs-empty-title {
+  color: var(--erp-n-800);
+  font-size: calc(14px * var(--erp-font-scale));
+  font-weight: 500;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-docs-empty-hint {
+  max-width: 360px;
+  margin: 0;
+  color: var(--pv2-muted);
+  font-size: calc(13px * var(--erp-font-scale));
+  line-height: 1.5;
+}
+
+/* Notice: grey box; the tone lives on the icon only. */
+.erp-profile-page.erp-profile-v2 .erp-profile-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--pv2-divider);
+  border-radius: 12px;
+  background: var(--pv2-tile);
+  color: var(--erp-n-800);
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-notice-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 1px;
+  color: var(--erp-accent);
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-notice--warning .erp-profile-notice-icon {
+  color: #b54708;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-notice--error .erp-profile-notice-icon {
+  color: #b42318;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-notice-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-notice-title {
+  margin: 0;
+  color: var(--pv2-strong);
+  font-size: calc(14px * var(--erp-font-scale));
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-notice-description {
+  margin-top: 2px;
+  color: var(--pv2-muted);
+  font-size: calc(13px * var(--erp-font-scale));
+  line-height: 1.5;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-notice-action {
+  margin-top: 10px;
+}
+
+/* Stat cards: neutral number, coloured dot only. */
+.erp-profile-page.erp-profile-v2 .erp-leave-balance-remaining,
+.erp-profile-page.erp-profile-v2 .erp-profile-stat-value {
+  color: var(--pv2-strong);
+}
+
+.erp-profile-page.erp-profile-v2 .erp-leave-balance-card:hover {
+  box-shadow: none;
+}
+
+/* Low leave balance: the dot turns red; the tile stays neutral. */
+.erp-profile-page.erp-profile-v2 .erp-leave-balance-card--low {
+  border: 0;
+  background: var(--pv2-tile);
+}
+
+.erp-profile-page.erp-profile-v2 .erp-leave-balance-fact-label,
+.erp-profile-page.erp-profile-v2 .erp-leave-year-label {
+  color: var(--pv2-muted);
+}
+
+.erp-profile-page.erp-profile-v2 .erp-leave-balance-fact-label {
+  font-size: 12px;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-leave-year-label {
+  font-size: 12px;
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-stat-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 720px;
+}
+
+@media (max-width: 520px) {
+  .erp-profile-page.erp-profile-v2 .erp-profile-stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ══ Attendance tab: monthly table and day rows ═══════════════════════════ */
+
+.erp-profile-page .erp-profile-att-months .ant-table-row {
+  cursor: pointer;
+}
+
+/* The expanded month: day rows sit flush inside the table cell. */
+.erp-profile-page .erp-profile-att-months tr.erp-profile-att-expanded > td {
+  padding: 0 !important;
+  background: #ffffff !important;
+}
+
+.erp-profile-page .erp-profile-att-expanded:hover > td {
+  background: #ffffff !important;
+}
+
+.erp-profile-att-days {
+  border-top: 1px solid var(--erp-n-150, #e2e8f0);
+}
+
+.erp-profile-att-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.erp-profile-att-day {
+  display: grid;
+  grid-template-columns:
+    96px
+    64px
+    minmax(180px, 1fr)
+    80px
+    80px
+    64px
+    76px;
+  grid-template-areas: 'date day status in out hours late';
+  align-items: center;
+  column-gap: 4px;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--erp-n-100, #f1f5f9);
+  color: var(--erp-n-900, #0f172a);
+  font-size: 13px;
+}
+
+.erp-profile-att-list > .erp-profile-att-day:last-child {
+  border-bottom: 0;
+}
+
+.erp-profile-att-day--head {
+  border-bottom: 1px solid var(--erp-n-150, #e2e8f0);
+  background: var(--erp-n-50, #f8fafc);
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.erp-profile-att-day--muted {
+  background: var(--erp-n-50, #f8fafc);
+  color: var(--erp-n-600, #475569);
+}
+
+.erp-profile-att-day--muted .erp-profile-att-badge.ant-tag {
+  opacity: 0.85;
+}
+
+.erp-profile-att-cell {
+  min-width: 0;
+  padding: 10px 6px;
+}
+
+.erp-profile-att-day--head .erp-profile-att-cell {
+  overflow: hidden;
+  padding-block: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-profile-att-date {
+  grid-area: date;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.25;
+}
+
+.erp-profile-att-daynum {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-profile-att-day--muted .erp-profile-att-daynum {
+  font-weight: 500;
+}
+
+.erp-profile-att-schedule {
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+}
+
+.erp-profile-att-weekday {
+  grid-area: day;
+  color: var(--erp-n-700, #334155);
+}
+
+.erp-profile-att-status {
+  grid-area: status;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.erp-profile-att-badge.ant-tag {
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-profile-att-status .ant-tag-bordered {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}
+
+.erp-profile-att-note {
+  color: var(--erp-n-600, #475569);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* Issue: neutral text, amber icon. */
+.erp-profile-att-issue {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--erp-n-800, #1e293b);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.erp-profile-att-issue svg {
+  flex: none;
+  color: #b54708;
+}
+
+.erp-profile-att-in {
+  grid-area: in;
+}
+
+.erp-profile-att-out {
+  grid-area: out;
+}
+
+.erp-profile-att-hours {
+  grid-area: hours;
+  text-align: end;
+}
+
+.erp-profile-att-late {
+  grid-area: late;
+  text-align: end;
+}
+
+.erp-profile-att-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.erp-profile-att-days .erp-att-dash {
+  color: var(--erp-n-500, #64748b);
+}
+
+/* Column name for each value: visible on phones, read by screen readers on
+   wider screens (the visual header row is aria-hidden). */
+.erp-profile-att-mlabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .erp-profile-att-day--head {
+    display: none;
+  }
+
+  .erp-profile-att-day {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-areas:
+      'date date day day'
+      'status status status status'
+      'in out hours late';
+    row-gap: 4px;
+    column-gap: 8px;
+    padding-block: 8px;
+  }
+
+  .erp-profile-att-cell {
+    padding: 2px 4px;
+  }
+
+  .erp-profile-att-date {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .erp-profile-att-weekday {
+    text-align: end;
+  }
+
+  .erp-profile-att-in,
+  .erp-profile-att-out,
+  .erp-profile-att-hours,
+  .erp-profile-att-late {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: start;
+  }
+
+  .erp-profile-att-mlabel {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    color: var(--erp-n-600, #475569);
+    font-size: 12px;
+  }
+}
+
+.erp-profile-page.erp-profile-v2 .erp-profile-notice--success .erp-profile-notice-icon {
+  color: #067647;
 }

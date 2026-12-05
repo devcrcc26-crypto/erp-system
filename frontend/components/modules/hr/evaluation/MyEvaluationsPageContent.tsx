@@ -21,6 +21,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
+import { ProfileSection } from '@/components/modules/profile/profile-display';
 import DataTable from '@/components/ui/DataTable/DataTable';
 import StatusBadge from '@/components/ui/StatusBadge/StatusBadge';
 import TableEmptyState from '@/components/ui/TableEmptyState';
@@ -67,6 +68,11 @@ interface MyEvaluationsPageContentProps {
   employeeId?: string;
   /** When set, only evaluations whose cycle year overlaps this contract. */
   contractPeriod?: ProfileContractPeriod | null;
+  /**
+   * Inside a profile tab: profile section chrome instead of the standalone
+   * page card and toolbar. Same data, filters and actions.
+   */
+  embedded?: boolean;
 }
 
 function StageProgress({
@@ -104,6 +110,7 @@ function StageProgress({
 export default function MyEvaluationsPageContent({
   employeeId,
   contractPeriod = null,
+  embedded = false,
 }: MyEvaluationsPageContentProps = {}): React.ReactNode {
   const router = useRouter();
   const screens = Grid.useBreakpoint();
@@ -222,12 +229,15 @@ export default function MyEvaluationsPageContent({
         if (score == null) {
           return <span className="erp-users-cell-sub">-</span>;
         }
+        // Colour lives on the small dot; the number stays neutral.
         return (
           <div className="flex items-center gap-2">
             <span
-              className="font-semibold"
-              style={{ color: getScoreColor(Number(score)) }}
-            >
+              className="erp-users-status-dot"
+              style={{ background: getScoreColor(Number(score)) }}
+              aria-hidden
+            />
+            <span className="erp-users-cell-strong tabular-nums">
               {Number(score).toFixed(1)}
             </span>
             <span className="erp-users-cell-sub">
@@ -271,6 +281,96 @@ export default function MyEvaluationsPageContent({
       ),
     },
   ];
+
+  const yearSelect = (
+    <Select
+      value={yearFilter}
+      onChange={setYearFilter}
+      options={yearOptions}
+      className="erp-users-filter-select"
+      aria-label="Filter by year"
+    />
+  );
+
+  const table = (
+    <DataTable<EmployeeEvaluation>
+      dataSource={sorted}
+      columns={columns}
+      rowKey="id"
+      pagination={{
+        pageSize: 10,
+        hideOnSinglePage: true,
+        pageSizeOptions: ['10', '20', '50'],
+        showSizeChanger: !isCompact,
+      }}
+      size={embedded || isCompact ? 'small' : 'middle'}
+      className="erp-pro-table erp-users-table"
+      scroll={{ x: isCompact ? 560 : 720 }}
+      onRow={(row) => ({
+        onClick: () => router.push(`/hr/evaluations/${row.id}`),
+        className: 'cursor-pointer',
+      })}
+      locale={{
+        emptyText: (
+          <TableEmptyState
+            icon={<FileTextOutlined />}
+            title="No evaluations found"
+            description={
+              employeeId
+                ? 'This employee has no quarterly evaluations yet.'
+                : 'Your quarterly evaluations will appear here when a cycle is active.'
+            }
+          />
+        ),
+      }}
+    />
+  );
+
+  if (embedded) {
+    const title = employeeId ? 'Evaluations' : 'My Evaluations';
+    return (
+      <div className="erp-evaluation-v2 flex flex-col gap-4">
+        {completed.length >= 2 ? (
+          <ProfileSection title="Performance Trend">
+            <EvaluationTrendChart evaluations={completed} />
+          </ProfileSection>
+        ) : null}
+        <ProfileSection
+          title={title}
+          extra={
+            <div className="flex flex-wrap items-center gap-2">
+              {yearSelect}
+              <Tooltip title="Refresh">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  loading={
+                    evaluationsQuery.isFetching && !evaluationsQuery.isLoading
+                  }
+                  onClick={() => void evaluationsQuery.refetch()}
+                  aria-label="Refresh"
+                />
+              </Tooltip>
+            </div>
+          }
+          bodyClassName={
+            evaluationsQuery.isLoading && !evaluationsQuery.data
+              ? ''
+              : 'erp-employee-section-body--flush'
+          }
+        >
+          {evaluationsQuery.isLoading && !evaluationsQuery.data ? (
+            <div className="flex justify-center py-10">
+              <Spin />
+            </div>
+          ) : (
+            table
+          )}
+        </ProfileSection>
+      </div>
+    );
+  }
 
   if (evaluationsQuery.isLoading && !evaluationsQuery.data) {
     return (
@@ -330,48 +430,10 @@ export default function MyEvaluationsPageContent({
               ? 'Quarterly performance evaluations for this employee'
               : 'Your quarterly performance evaluations'}
           </p>
-          <Select
-            value={yearFilter}
-            onChange={setYearFilter}
-            options={yearOptions}
-            className="erp-users-filter-select"
-            aria-label="Filter by year"
-          />
+          {yearSelect}
         </div>
 
-        <div className="erp-pro-table-card-body">
-          <DataTable<EmployeeEvaluation>
-            dataSource={sorted}
-            columns={columns}
-            rowKey="id"
-            pagination={{
-              pageSize: 10,
-              hideOnSinglePage: true,
-              pageSizeOptions: ['10', '20', '50'],
-              showSizeChanger: !isCompact,
-            }}
-            size={isCompact ? 'small' : 'middle'}
-            className="erp-pro-table erp-users-table"
-            scroll={{ x: isCompact ? 560 : 720 }}
-            onRow={(row) => ({
-              onClick: () => router.push(`/hr/evaluations/${row.id}`),
-              className: 'cursor-pointer',
-            })}
-            locale={{
-              emptyText: (
-                <TableEmptyState
-                  icon={<FileTextOutlined />}
-                  title="No evaluations found"
-                  description={
-                    employeeId
-                      ? 'This employee has no quarterly evaluations yet.'
-                      : 'Your quarterly evaluations will appear here when a cycle is active.'
-                  }
-                />
-              ),
-            }}
-          />
-        </div>
+        <div className="erp-pro-table-card-body">{table}</div>
       </div>
     </div>
   );

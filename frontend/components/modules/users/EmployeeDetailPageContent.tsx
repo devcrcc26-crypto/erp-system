@@ -866,6 +866,7 @@ export default function EmployeeDetailPageContent({
             <MyEvaluationsPageContent
               employeeId={isOwnProfile ? undefined : user.id}
               contractPeriod={contractPeriod.selected}
+              embedded
             />
           ) : (
             <div className="flex flex-col gap-4">

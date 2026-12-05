@@ -433,6 +433,65 @@ export interface MyAttendanceResponse {
   };
 }
 
+/**
+ * Employee profile, Attendance tab (GET /hr/attendance/profile/...). Built
+ * from the stored day statuses; deliberately carries no payroll figures (no
+ * days attended, present / paid days, payable hours or deductions).
+ */
+export interface ProfileAttendanceDay
+  extends Pick<
+    AttendanceDailyLog,
+    | 'id'
+    | 'date'
+    | 'isWeekend'
+    | 'isHoliday'
+    | 'holidayName'
+    | 'isHalfDay'
+    | 'clockInLocal'
+    | 'clockOutLocal'
+    | 'correctedClockInLocal'
+    | 'correctedClockOutLocal'
+    | 'recordedHours'
+    | 'isLate'
+    | 'lateMinutes'
+    | 'flag'
+    | 'flagResolved'
+    | 'isLastExportDay'
+    | 'coverageNote'
+  > {
+  dayStatus: NonNullable<AttendanceDailyLog['dayStatus']>;
+  siteAssignmentName: string | null;
+  /** Leave type of the approved leave covering the day, e.g. ANNUAL. */
+  leaveType: LeaveType | null;
+  coverageState: AttendanceCoverageState | null;
+}
+
+export interface ProfileAttendanceMonthDays {
+  month: number;
+  year: number;
+  /** False until HR has imported and processed the month. */
+  processed: boolean;
+  days: ProfileAttendanceDay[];
+}
+
+export interface ProfileAttendanceMonth {
+  month: number;
+  year: number;
+  processed: boolean;
+  leaveDays: number;
+  /** ABSENT counts 1, HALF_ABSENT counts 0.5. */
+  absentDays: number;
+  lateDays: number;
+  /** Flagged days still waiting for an explanation. */
+  unresolvedFlagDays: number;
+}
+
+export interface ProfileAttendanceYear {
+  employeeId: string;
+  year: number;
+  months: ProfileAttendanceMonth[];
+}
+
 export type AttendanceRecalcJobStatus =
   | 'PENDING'
   | 'RUNNING'

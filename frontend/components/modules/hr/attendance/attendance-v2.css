@@ -1811,31 +1811,7 @@
   height: auto;
 }
 
-.erp-att-clock {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.erp-att-clock-value--corrected {
-  color: #166534;
-  font-weight: 600;
-}
-
-.erp-att-corrected {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--erp-n-100, #f1f5f9);
-  color: var(--erp-n-700, #334155);
-  cursor: default;
-}
+/* .erp-att-clock / .erp-att-corrected live in attendance-day.css (shared with the profile). */
 
 .erp-att-flag-icon {
   display: inline-flex;

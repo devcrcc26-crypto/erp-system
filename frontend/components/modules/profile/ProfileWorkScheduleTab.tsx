@@ -1,8 +1,9 @@
 'use client';
 import { accent } from '@/lib/theme/accent';
+import { tokens } from '@/lib/theme/tokens';
 
 import { useMemo } from 'react';
-import { Alert, Spin } from 'antd';
+import { Spin } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { CalendarClock, CalendarOff } from 'lucide-react';
 import DataTable from '@/components/ui/DataTable/DataTable';
@@ -17,6 +18,7 @@ import { useMyUpcomingHolidays, useMyWorkSchedule } from '@/lib/query/work-sched
 import { formatDateWithPattern } from '@/lib/utils/date-format';
 import {
   ProfileEmptyState,
+  ProfileNotice,
   ProfileSection,
   displayText,
 } from '@/components/modules/profile/profile-display';
@@ -29,8 +31,8 @@ type DayStatus = 'working' | 'half' | 'off';
 
 const STATUS_DOT: Record<DayStatus, string> = {
   working: accent.primary,
-  half: '#ba7517',
-  off: '#94a3b8',
+  half: tokens.colorAmber400,
+  off: 'var(--erp-n-400)',
 };
 
 function dayStatus(day: WorkScheduleDay): DayStatus {
@@ -200,14 +202,14 @@ export default function ProfileWorkScheduleTab({
             <StatusBadge label={t('profile.scheduleDefault')} variant="info" />
           ) : null
         }
-        bodyClassName={schedule ? '!p-0' : ''}
+        bodyClassName={schedule ? 'erp-employee-section-body--flush' : ''}
       >
         {scheduleQuery.isLoading ? (
           <div className="flex justify-center py-10">
             <Spin />
           </div>
         ) : scheduleQuery.isError ? (
-          <Alert type="error" showIcon title={t('profile.scheduleLoadError')} />
+          <ProfileNotice tone="error" title={t('profile.scheduleLoadError')} />
         ) : !schedule ? (
           <ProfileEmptyState
             icon={<CalendarClock size={22} strokeWidth={1.6} />}
@@ -239,7 +241,7 @@ export default function ProfileWorkScheduleTab({
       <ProfileSection title={t('profile.upcomingHolidays')} bodyClassName="erp-employee-section-body--flush">
         {holidaysQuery.isError ? (
           <div className="p-4">
-            <Alert type="error" showIcon title={t('profile.holidaysLoadError')} />
+            <ProfileNotice tone="error" title={t('profile.holidaysLoadError')} />
           </div>
         ) : (
           <DataTable<MyUpcomingHoliday>

@@ -760,6 +760,59 @@ export class AttendanceController {
     );
   }
 
+  /*
+   * Employee profile, Attendance tab. Self, HR or the employee's supervisor
+   * (same rule as the year endpoint). The responses carry no payroll figures:
+   * no days attended, present / paid days, payable hours or deductions.
+   */
+  @Get('profile/:employeeId/year/:year')
+  @RequireAnyPermission({ module: 'attendance', action: 'view' })
+  @ApiOperation({
+    summary: 'Profile attendance: leave, absent and late days per month',
+  })
+  async getProfileAttendanceYear(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentCompany() companyId: string,
+    @Param('employeeId', ParseUUIDPipe) employeeId: string,
+    @Param('year', ParseIntPipe) year: number,
+  ): Promise<unknown> {
+    await this.attendanceService.assertCanViewEmployeeAttendance(
+      user.userId,
+      employeeId,
+      companyId,
+    );
+    return this.attendanceService.getProfileAttendanceYear(
+      employeeId,
+      companyId,
+      year,
+    );
+  }
+
+  @Get('profile/:employeeId/month/:month/year/:year')
+  @RequireAnyPermission({ module: 'attendance', action: 'view' })
+  @ApiOperation({
+    summary: 'Profile attendance: resolved day statuses for one month',
+  })
+  async getProfileAttendanceMonth(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentCompany() companyId: string,
+    @Param('employeeId', ParseUUIDPipe) employeeId: string,
+    @Param('month', ParseIntPipe) month: number,
+    @Param('year', ParseIntPipe) year: number,
+  ): Promise<unknown> {
+    await this.attendanceService.assertCanViewEmployeeAttendance(
+      user.userId,
+      employeeId,
+      companyId,
+    );
+    return this.attendanceService.getProfileAttendanceMonth(
+      employeeId,
+      month,
+      year,
+      companyId,
+    );
+  }
+
   @Get(':employeeId/month/:month/year/:year/daily-logs')
   @RequireAnyPermission({ module: 'attendance', action: 'view' })
   @ApiOperation({

@@ -19,11 +19,12 @@ import {
   getAttendanceRecalcJob,
   startAttendanceMonthRecalculation,
   getAwaitingEnrolment,
-  getEmployeeAttendance,
   getEmployeeAttendanceDailyLogs,
   getFieldMovementLog,
   getMyAttendance,
   getMyFlaggedDays,
+  getProfileAttendanceMonth,
+  getProfileAttendanceYear,
   listAttendanceRecords,
   listAttendanceScanReviews,
   listFieldMovementLogs,
@@ -58,8 +59,10 @@ export const attendanceKeys = {
   allForPeriod: (month: number, year: number) =>
     [...attendanceKeys.lists(), 'all', month, year] as const,
   me: (year: number) => [...attendanceKeys.all, 'me', year] as const,
-  employeeYear: (employeeId: string, year: number) =>
-    [...attendanceKeys.all, 'employee', employeeId, year] as const,
+  profileYear: (employeeId: string, year: number) =>
+    [...attendanceKeys.all, 'profile', employeeId, year] as const,
+  profileMonth: (employeeId: string, month: number, year: number) =>
+    [...attendanceKeys.all, 'profile', employeeId, year, month] as const,
   history: () => [...attendanceKeys.all, 'import-history'] as const,
   awaitingEnrolment: () =>
     [...attendanceKeys.all, 'awaiting-enrolment'] as const,
@@ -167,16 +170,33 @@ export function useMyAttendance(year: number, enabled = true) {
 }
 
 /**
- * HR year profile for one employee.
+ * Profile Attendance tab: month rows for one employee and year.
  */
-export function useEmployeeAttendance(
+export function useProfileAttendanceYear(
   employeeId: string | undefined,
   year: number,
   enabled = true,
 ) {
   return useQuery({
-    queryKey: attendanceKeys.employeeYear(employeeId ?? '', year),
-    queryFn: () => getEmployeeAttendance(employeeId!, year),
+    queryKey: attendanceKeys.profileYear(employeeId ?? '', year),
+    queryFn: () => getProfileAttendanceYear(employeeId!, year),
+    enabled: Boolean(employeeId) && enabled,
+    retry: false,
+  });
+}
+
+/**
+ * Profile Attendance tab: day rows for one month (loaded when expanded).
+ */
+export function useProfileAttendanceMonth(
+  employeeId: string | undefined,
+  month: number,
+  year: number,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: attendanceKeys.profileMonth(employeeId ?? '', month, year),
+    queryFn: () => getProfileAttendanceMonth(employeeId!, month, year),
     enabled: Boolean(employeeId) && enabled,
     retry: false,
   });

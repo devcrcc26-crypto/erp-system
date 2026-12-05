@@ -54,7 +54,7 @@ test.describe('08 â€?Profile attendance tab', () => {
     await loginAsSamuel(page);
     await goToProfileAttendance(page, 8, 2026);
     await expect(
-      page.getByText(/present days|scheduled|absent|late/i).first(),
+      page.getByText(/absent days|late days/i).first(),
     ).toBeVisible({ timeout: 20_000 });
   });
 
@@ -80,7 +80,7 @@ test.describe('08 â€?Profile attendance tab', () => {
   }) => {
     await loginAsSamuel(page);
     await goToProfileAttendance(page, 8, 2026);
-    const banner = page.getByText(/day\(s\) requiring explanation/i);
+    const banner = page.getByText(/need an explanation/i);
     // Conditional â€?only assert visibility if flags remain
     void banner;
   });

@@ -17,7 +17,7 @@ test.describe('05 â€?Field movement form', () => {
     page,
   }) => {
     await expect(
-      page.getByText(/day\(s\) requiring explanation/i),
+      page.getByText(/need an explanation/i),
     ).toBeVisible({ timeout: 30_000 });
   });
 

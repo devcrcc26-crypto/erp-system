@@ -1,44 +1,44 @@
 'use client';
-import { accent } from '@/lib/theme/accent';
 
-import { useEffect, useMemo, useState } from 'react';
-import { Button, Select, Skeleton, Table, Tag } from 'antd';
+import { useMemo, useState } from 'react';
+import { Button, Select, Skeleton } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { CalendarOutlined } from '@ant-design/icons';
-import FirstTierCoverageBadge from '@/components/modules/hr/attendance/FirstTierCoverageBadge';
+import { CalendarDays } from 'lucide-react';
+import DataTable from '@/components/ui/DataTable/DataTable';
 import FieldMovementForm from '@/components/modules/profile/FieldMovementForm';
+import ProfileAttendanceMonthDays from '@/components/modules/profile/ProfileAttendanceDays';
 import ProfileContractPeriodSelect from '@/components/modules/profile/ProfileContractPeriodSelect';
+import {
+  ProfileEmptyState,
+  ProfileNotice,
+  ProfileSection,
+  ProfileStatCard,
+} from '@/components/modules/profile/profile-display';
 import { useEpcTranslation } from '@/hooks/use-epc-translation';
 import { useProfileContractPeriod } from '@/hooks/use-profile-contract-period';
 import type {
-  AttendanceDailyLog,
-  AttendanceRecord,
   FlaggedDay,
+  ProfileAttendanceMonth,
 } from '@/lib/api/attendance.types';
 import {
-  useEmployeeAttendance,
-  useMyAttendance,
   useMyFlaggedDays,
+  useProfileAttendanceYear,
 } from '@/lib/query/attendance';
-import {
-  attendanceFlagTagColor,
-  formatAttendanceDayFlag,
-} from '@/lib/utils/attendance-flag-display';
 import {
   calendarYearsInContractPeriod,
   monthOverlapsContractPeriod,
   type ProfileContractPeriod,
 } from '@/lib/utils/contract-period';
 
-type AttendanceYearRecord = AttendanceRecord & { monthName: string };
+const P = 'pages.hr.attendance.profile';
 
 export interface EmployeeAttendanceProfileSectionProps {
   employeeId: string;
-  /** When true, calls GET /hr/attendance/me; otherwise the employee year endpoint. */
+  /** True on My Profile: shows the "needs explanation" notice and form. */
   isOwnProfile: boolean;
   /** Reserved for future tenant-scoped UI; company is resolved from the JWT. */
   companyId?: string;
-  /** Optional month from notification deep-link (`?month=`). */
+  /** Optional month from notification deep-link (`?month=`); opened on load. */
   initialMonth?: number;
   /** Optional year from notification deep-link (`?year=`). */
   initialYear?: number;
@@ -49,233 +49,19 @@ export interface EmployeeAttendanceProfileSectionProps {
   hidePeriodControl?: boolean;
 }
 
-function formatNumber(value: number | string | null | undefined): string {
-  if (value == null || value === '') {
+/** Day counts: whole numbers as-is, halves as "1.5". */
+export function formatDayCount(value: number): string {
+  if (!Number.isFinite(value)) {
     return '0';
   }
-  const n = Number(value);
-  if (!Number.isFinite(n)) {
-    return '0';
-  }
-  return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, '');
-}
-
-function AttendanceProfileSection({
-  title,
-  action,
-  children,
-  bodyClassName = '',
-}: {
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-  bodyClassName?: string;
-}): React.ReactNode {
-  return (
-    <div className="erp-employee-section">
-      <div className="erp-employee-section-header">
-        <h3 className="erp-employee-section-title">{title}</h3>
-        {action ? <div className="erp-employee-section-extra">{action}</div> : null}
-      </div>
-      <div className={`erp-employee-section-body ${bodyClassName}`.trim()}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function StatTile({
-  label,
-  value,
-  accent,
-  meta,
-}: {
-  label: string;
-  value: string;
-  accent: string;
-  meta?: string;
-}): React.ReactNode {
-  return (
-    <article className="erp-leave-balance-card">
-      <div className="erp-leave-balance-card-head">
-        <span
-          className="erp-leave-balance-dot"
-          style={{ background: accent }}
-          aria-hidden
-        />
-        <p className="erp-leave-balance-label">{label}</p>
-      </div>
-      <p className="erp-leave-balance-value">
-        <span className="erp-leave-balance-remaining" style={{ color: accent }}>
-          {value}
-        </span>
-      </p>
-      {meta ? <p className="erp-leave-balance-meta">{meta}</p> : null}
-    </article>
-  );
-}
-
-function dayStatusLabel(
-  log: AttendanceDailyLog,
-  t: (key: string) => string,
-): string {
-  if (log.dayStatus === 'DAY_OFF' || log.dayStatus === 'SUNDAY') {
-    return t('pages.hr.attendance.review.dayStatus.DAY_OFF');
-  }
-  if (log.dayStatus === 'WORKED_ON_DAY_OFF') {
-    return t('pages.hr.attendance.review.dayStatus.WORKED_ON_DAY_OFF');
-  }
-  if (log.dayStatus === 'UNPAID_LEAVE') {
-    return t('pages.hr.attendance.review.dayStatus.UNPAID_LEAVE');
-  }
-  if (log.isHoliday || log.dayStatus === 'HOLIDAY') {
-    return t('pages.hr.attendance.daily.holiday');
-  }
-  if (log.isWeekend) {
-    return t('pages.hr.attendance.review.dayStatus.DAY_OFF');
-  }
-  if (log.isHalfDay) {
-    return t('pages.hr.attendance.daily.halfDay');
-  }
-  if (!log.wasPresent) {
-    return t('pages.hr.attendance.daily.absent');
-  }
-  return t('pages.hr.attendance.daily.workingDay');
-}
-
-function dailyRowClassName(log: AttendanceDailyLog): string {
-  if (log.isHoliday) {
-    return 'bg-[#E8F1FB]';
-  }
-  if (log.isWeekend) {
-    return 'bg-slate-50';
-  }
-  if (!log.wasPresent) {
-    return 'bg-[#FCEBEB]';
-  }
-  return '';
-}
-
-function DailyLogsTable({
-  logs,
-  t,
-}: {
-  logs: AttendanceDailyLog[];
-  t: (key: string, vars?: Record<string, string | number>) => string;
-}): React.ReactNode {
-  const columns: ColumnsType<AttendanceDailyLog> = [
-    {
-      title: t('pages.hr.attendance.daily.date'),
-      key: 'date',
-      width: 110,
-      render: (_: unknown, row: AttendanceDailyLog) =>
-        String(row.date).slice(0, 10),
-    },
-    {
-      title: t('pages.hr.attendance.daily.day'),
-      key: 'day',
-      width: 90,
-      render: (_: unknown, row: AttendanceDailyLog) => {
-        const date = new Date(row.date);
-        return date.toLocaleDateString(undefined, { weekday: 'short' });
-      },
-    },
-    {
-      title: t('pages.hr.attendance.daily.status'),
-      key: 'status',
-      width: 120,
-      render: (_: unknown, row: AttendanceDailyLog) => (
-        <div className="flex flex-col items-start gap-1">
-          <Tag>{dayStatusLabel(row, t)}</Tag>
-          <FirstTierCoverageBadge log={row} />
-        </div>
-      ),
-    },
-    {
-      title: t('pages.hr.attendance.daily.holidayName'),
-      key: 'holidayName',
-      width: 140,
-      ellipsis: true,
-      render: (_: unknown, row: AttendanceDailyLog) =>
-        row.holidayName ?? '-',
-    },
-    {
-      title: t('pages.hr.attendance.daily.clockIn'),
-      key: 'clockIn',
-      width: 90,
-      render: (_: unknown, row: AttendanceDailyLog) => (
-        <span
-          style={
-            row.isLate ? { color: '#BA7517', fontWeight: 600 } : undefined
-          }
-        >
-          {row.clockInLocal ?? '-'}
-        </span>
-      ),
-    },
-    {
-      title: t('pages.hr.attendance.daily.clockOut'),
-      key: 'clockOut',
-      width: 90,
-      render: (_: unknown, row: AttendanceDailyLog) => (
-        <span
-          style={
-            row.missingClockOut
-              ? { color: '#BA7517', fontWeight: 600 }
-              : undefined
-          }
-        >
-          {row.clockOutLocal ?? (row.missingClockOut ? '-' : '-')}
-        </span>
-      ),
-    },
-    {
-      title: t('pages.hr.attendance.daily.hours'),
-      key: 'hours',
-      width: 80,
-      align: 'right',
-      render: (_: unknown, row: AttendanceDailyLog) =>
-        row.recordedHours == null ? '-' : formatNumber(row.recordedHours),
-    },
-    {
-      title: t('pages.hr.attendance.daily.late'),
-      key: 'late',
-      width: 120,
-      render: (_: unknown, row: AttendanceDailyLog) =>
-        row.isLate
-          ? t('pages.hr.attendance.daily.yesLate', {
-              minutes: row.lateMinutes,
-            })
-          : t('pages.hr.attendance.daily.no'),
-    },
-    {
-      title: t('pages.hr.attendance.review.columns.flag'),
-      key: 'flag',
-      width: 220,
-      render: (_: unknown, row: AttendanceDailyLog) => (
-        <Tag color={attendanceFlagTagColor(row)}>
-          {formatAttendanceDayFlag(row)}
-        </Tag>
-      ),
-    },
-  ];
-
-  return (
-    <Table<AttendanceDailyLog>
-      rowKey="id"
-      size="small"
-      className="erp-data-table"
-      pagination={false}
-      columns={columns}
-      dataSource={logs}
-      scroll={{ x: 900 }}
-      rowClassName={(row) => dailyRowClassName(row)}
-    />
-  );
+  return Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
 }
 
 /**
- * Year attendance summary, monthly breakdown, and expandable daily logs.
+ * Attendance tab: absent and late days for the selected period, and a monthly
+ * breakdown whose rows open the stored day-by-day statuses. Payroll pays on a
+ * 30-day basis, so no attendance-day total, payable hours or deduction is
+ * shown here; those would contradict the payslip.
  */
 export default function EmployeeAttendanceProfileSection({
   employeeId,
@@ -290,14 +76,15 @@ export default function EmployeeAttendanceProfileSection({
 }: EmployeeAttendanceProfileSectionProps): React.ReactNode {
   const { t } = useEpcTranslation();
   const currentYear = new Date().getFullYear();
-  const [year, setYear] = useState(initialYear ?? currentYear);
-  const [expandedKeys, setExpandedKeys] = useState<readonly React.Key[]>([]);
-  const [showFieldMovementForm, setShowFieldMovementForm] = useState(false);
-  const [bannerMonth, setBannerMonth] = useState<number | null>(
+  const validInitialMonth =
     initialMonth && initialMonth >= 1 && initialMonth <= 12
       ? initialMonth
-      : null,
+      : null;
+  const [pickedYear, setYear] = useState(initialYear ?? currentYear);
+  const [expandedKeys, setExpandedKeys] = useState<readonly React.Key[]>(
+    validInitialMonth ? [validInitialMonth] : [],
   );
+  const [showFieldMovementForm, setShowFieldMovementForm] = useState(false);
 
   const localPeriod = useProfileContractPeriod({
     mode: isOwnProfile ? 'self' : 'employee',
@@ -309,8 +96,7 @@ export default function EmployeeAttendanceProfileSection({
       ? contractPeriodProp
       : localPeriod.selected;
   const periodOptions = contractPeriodsProp ?? localPeriod.periods;
-  const periodsLoading =
-    contractPeriodLoadingProp ?? localPeriod.isLoading;
+  const periodsLoading = contractPeriodLoadingProp ?? localPeriod.isLoading;
 
   const yearsInPeriod = useMemo(
     () =>
@@ -320,33 +106,20 @@ export default function EmployeeAttendanceProfileSection({
     [selectedPeriod, currentYear],
   );
 
-  useEffect(() => {
-    if (yearsInPeriod.length === 0) {
-      return;
-    }
-    if (yearsInPeriod.includes(year)) {
-      return;
-    }
-    const preferred = yearsInPeriod.includes(currentYear)
-      ? currentYear
-      : yearsInPeriod[yearsInPeriod.length - 1]!;
-    setYear(preferred);
-  }, [yearsInPeriod, year, currentYear]);
+  // A year outside the selected contract period falls back to the current
+  // year (or the period's last year).
+  const year =
+    yearsInPeriod.length === 0 || yearsInPeriod.includes(pickedYear)
+      ? pickedYear
+      : yearsInPeriod.includes(currentYear)
+        ? currentYear
+        : yearsInPeriod[yearsInPeriod.length - 1]!;
 
-  const myQuery = useMyAttendance(year, isOwnProfile);
-  const employeeQuery = useEmployeeAttendance(
-    employeeId,
-    year,
-    !isOwnProfile && Boolean(employeeId),
-  );
-
-  const query = isOwnProfile ? myQuery : employeeQuery;
+  const query = useProfileAttendanceYear(employeeId, year, Boolean(employeeId));
   const loading = query.isLoading || periodsLoading;
-  const error = query.isError;
-  const data = query.data ?? null;
 
-  const records = useMemo((): AttendanceYearRecord[] => {
-    const rows = data?.records ?? [];
+  const months = useMemo((): ProfileAttendanceMonth[] => {
+    const rows = query.data?.months ?? [];
     const filtered =
       selectedPeriod != null
         ? rows.filter((row) =>
@@ -354,19 +127,34 @@ export default function EmployeeAttendanceProfileSection({
           )
         : rows;
     return [...filtered].sort((a, b) => a.month - b.month);
-  }, [data?.records, selectedPeriod, year]);
+  }, [query.data?.months, selectedPeriod, year]);
 
-  useEffect(() => {
-    if (!isOwnProfile || bannerMonth != null || records.length === 0) {
-      return;
+  const totals = useMemo(
+    () =>
+      months.reduce(
+        (sum, row) => ({
+          absentDays: sum.absentDays + row.absentDays,
+          lateDays: sum.lateDays + row.lateDays,
+        }),
+        { absentDays: 0, lateDays: 0 },
+      ),
+    [months],
+  );
+
+  // Notice month: the deep-linked month, else the latest month with flagged
+  // days still waiting for an explanation.
+  const bannerMonth = useMemo((): number | null => {
+    if (!isOwnProfile) {
+      return null;
     }
-    const withFlags = [...records]
-      .filter((row) => row.flaggedDays > row.resolvedDays)
-      .sort((a, b) => b.month - a.month);
-    if (withFlags[0]) {
-      setBannerMonth(withFlags[0].month);
+    if (validInitialMonth != null) {
+      return validInitialMonth;
     }
-  }, [isOwnProfile, bannerMonth, records]);
+    const latestFlagged = [...months]
+      .filter((row) => row.unresolvedFlagDays > 0)
+      .sort((a, b) => b.month - a.month)[0];
+    return latestFlagged?.month ?? null;
+  }, [isOwnProfile, validInitialMonth, months]);
 
   const flaggedQuery = useMyFlaggedDays(
     bannerMonth ?? 0,
@@ -374,87 +162,40 @@ export default function EmployeeAttendanceProfileSection({
     isOwnProfile && bannerMonth != null,
   );
   const flaggedDays: FlaggedDay[] = flaggedQuery.data?.flaggedDays ?? [];
-  const monthName =
-    bannerMonth != null
-      ? t(`hr.months.${bannerMonth}`)
-      : '';
 
-  const columns: ColumnsType<AttendanceYearRecord> = useMemo(
-    () => [
+  const columns: ColumnsType<ProfileAttendanceMonth> = useMemo(() => {
+    const count = (
+      key: 'leaveDays' | 'absentDays' | 'lateDays',
+      title: string,
+    ): ColumnsType<ProfileAttendanceMonth>[number] => ({
+      title,
+      key,
+      align: 'right',
+      render: (_: unknown, row: ProfileAttendanceMonth) => (
+        <span className="erp-users-cell-strong tabular-nums">
+          {row.processed ? formatDayCount(row[key]) : '-'}
+        </span>
+      ),
+    });
+    return [
       {
         title: t('hr.table.month'),
         key: 'month',
-        width: 120,
-        render: (_: unknown, row: AttendanceYearRecord) => (
+        render: (_: unknown, row: ProfileAttendanceMonth) => (
           <span className="erp-users-cell-strong">
-            {row.monthName || t(`hr.months.${row.month}`)}
+            {t(`hr.months.${row.month}`)}
           </span>
         ),
       },
-      {
-        title: t('pages.hr.attendance.columns.scheduledDays'),
-        dataIndex: 'scheduledDays',
-        key: 'scheduledDays',
-        width: 110,
-        align: 'right',
-        render: (value: number) => (
-          <span className="tabular-nums">{formatNumber(value)}</span>
-        ),
-      },
-      {
-        title: t('pages.hr.attendance.columns.presentDays'),
-        dataIndex: 'presentDays',
-        key: 'presentDays',
-        width: 100,
-        align: 'right',
-        render: (value: number) => (
-          <span className="tabular-nums">{formatNumber(value)}</span>
-        ),
-      },
-      {
-        title: t('pages.hr.attendance.columns.lateDays'),
-        dataIndex: 'lateDays',
-        key: 'lateDays',
-        width: 100,
-        align: 'right',
-        render: (value: number) => (
-          <span
-            className="tabular-nums"
-            style={{ color: value > 0 ? '#ba7517' : undefined }}
-          >
-            {value}
-          </span>
-        ),
-      },
-      {
-        title: t('pages.hr.attendance.columns.absentDays'),
-        dataIndex: 'absentDays',
-        key: 'absentDays',
-        width: 110,
-        align: 'right',
-        render: (value: number) => (
-          <span
-            className="tabular-nums"
-            style={{ color: value > 0 ? '#d32f2f' : undefined }}
-          >
-            {formatNumber(value)}
-          </span>
-        ),
-      },
-      {
-        title: t('pages.hr.attendance.columns.payableHours'),
-        dataIndex: 'payableHours',
-        key: 'payableHours',
-        width: 110,
-        align: 'right',
-        responsive: ['lg'],
-        render: (value: number) => (
-          <span className="tabular-nums">{formatNumber(value)}</span>
-        ),
-      },
-    ],
-    [t],
-  );
+      count('leaveDays', t(`${P}.leaveDays`)),
+      count('absentDays', t(`${P}.absentDays`)),
+      count('lateDays', t(`${P}.lateDays`)),
+    ];
+  }, [t]);
+
+  if (!employeeId) {
+    return null;
+  }
 
   const periodControl = (
     <div className="flex flex-wrap items-center gap-3">
@@ -479,12 +220,14 @@ export default function EmployeeAttendanceProfileSection({
             size="small"
             className="min-w-[96px]"
             value={year}
+            aria-label={t('hr.table.year')}
             options={yearsInPeriod.map((value) => ({
               value,
               label: String(value),
             }))}
             onChange={(value: number) => {
               setYear(value);
+              setExpandedKeys([]);
             }}
           />
         </div>
@@ -492,109 +235,75 @@ export default function EmployeeAttendanceProfileSection({
     </div>
   );
 
-  const emptyState = (
-    <div className="erp-per-diem-empty">
-      <div className="erp-per-diem-empty-icon">
-        <CalendarOutlined />
-      </div>
-      <p className="erp-per-diem-empty-title">
-        {t('pages.hr.attendance.profileEmptyTitle', { year })}
-      </p>
-      <p style={{ fontSize: 12, color: '#94a3b8', margin: 0 }}>
-        {t('pages.hr.attendance.profileEmptyHint')}
-      </p>
-    </div>
-  );
-
-  if (!isOwnProfile && !employeeId) {
-    return null;
-  }
-
-  const summary = data?.summary;
-  const totalPayableHours =
-    summary?.totalPayableHours ??
-    records.reduce((sum, row) => sum + Number(row.payableHours ?? 0), 0);
-
   return (
     <div className="erp-leave-profile erp-attendance-profile">
       {isOwnProfile && flaggedDays.length > 0 && bannerMonth != null ? (
-        <div className="erp-notice erp-notice--warning mb-4">
-          <div className="erp-notice-chip">⚠️</div>
-          <div className="erp-notice-body">
-            <p className="erp-notice-title">
-              You have {flaggedDays.length} day(s) requiring explanation for{' '}
-              {monthName} {year}
-            </p>
-            <p className="erp-notice-description">
-              HR has processed your attendance. Please submit a Field Movement /
-              Early Departure log to explain these days.
-            </p>
-            <div className="erp-notice-action">
-              <Button
-                type="primary"
-                size="small"
-                data-shot="profile-field-movement"
-                onClick={() => {
-                  setShowFieldMovementForm(true);
-                  void flaggedQuery.refetch();
-                }}
-              >
-                Submit Explanation
-              </Button>
-            </div>
-          </div>
-        </div>
+        <ProfileNotice
+          tone="warning"
+          title={t(`${P}.flaggedTitle`, {
+            count: flaggedDays.length,
+            month: t(`hr.months.${bannerMonth}`),
+            year,
+          })}
+          description={t(`${P}.flaggedDescription`)}
+          action={
+            <Button
+              size="small"
+              data-shot="profile-field-movement"
+              onClick={() => {
+                setShowFieldMovementForm(true);
+                void flaggedQuery.refetch();
+              }}
+            >
+              {t(`${P}.flaggedAction`)}
+            </Button>
+          }
+        />
       ) : null}
 
-      <AttendanceProfileSection
+      <ProfileSection
         title={t('pages.hr.attendance.profileYearTitle')}
-        action={periodControl}
+        extra={periodControl}
       >
-        {error ? (
-          <div className="erp-notice erp-notice--error">
-            <span>{t('pages.hr.attendance.profileLoadError')}</span>
-          </div>
+        {query.isError ? (
+          <ProfileNotice
+            tone="error"
+            title={t('pages.hr.attendance.profileLoadError')}
+          />
         ) : loading ? (
-          <div className="erp-leave-balance-grid">
-            {Array.from({ length: 4 }).map((_, index) => (
+          <div className="erp-leave-balance-grid erp-profile-stat-grid">
+            {Array.from({ length: 2 }).map((_, index) => (
               <article key={index} className="erp-leave-balance-card">
                 <Skeleton.Input active block style={{ height: 72 }} />
               </article>
             ))}
           </div>
-        ) : !summary || records.length === 0 ? (
-          emptyState
+        ) : months.length === 0 ? (
+          <ProfileEmptyState
+            icon={<CalendarDays size={22} strokeWidth={1.6} />}
+            message={t('pages.hr.attendance.profileEmptyTitle', { year })}
+            description={t('pages.hr.attendance.profileEmptyHint')}
+          />
         ) : (
-          <div className="erp-leave-balance-grid">
-            <StatTile
-              label={t('pages.hr.attendance.stats.totalPayableHours')}
-              value={formatNumber(totalPayableHours)}
-              accent={accent.hover}
+          <div className="erp-leave-balance-grid erp-profile-stat-grid">
+            <ProfileStatCard
+              label={t(`${P}.absentDays`)}
+              value={formatDayCount(totals.absentDays)}
+              hint={t(`${P}.absentDaysHint`)}
+              tone={totals.absentDays > 0 ? 'danger' : 'neutral'}
             />
-            <StatTile
-              label={t('pages.hr.attendance.profilePresentDays')}
-              value={`${formatNumber(summary.totalPresentDays)}`}
-              accent={accent.primary}
-              meta={t('pages.hr.attendance.profileDaysUnit')}
-            />
-            <StatTile
-              label={t('pages.hr.attendance.stats.totalAbsent')}
-              value={`${formatNumber(summary.totalAbsentDays)}`}
-              accent={summary.totalAbsentDays > 0 ? '#d32f2f' : '#94a3b8'}
-              meta={t('pages.hr.attendance.profileDaysUnit')}
-            />
-            <StatTile
-              label={t('pages.hr.attendance.stats.totalLate')}
-              value={`${summary.totalLateDays}`}
-              accent={summary.totalLateDays > 0 ? '#ba7517' : '#94a3b8'}
-              meta={t('pages.hr.attendance.profileTimesUnit')}
+            <ProfileStatCard
+              label={t(`${P}.lateDays`)}
+              value={formatDayCount(totals.lateDays)}
+              hint={t(`${P}.lateDaysHint`)}
+              tone={totals.lateDays > 0 ? 'warning' : 'neutral'}
             />
           </div>
         )}
-      </AttendanceProfileSection>
+      </ProfileSection>
 
-      {!error && (loading || records.length > 0) ? (
-        <AttendanceProfileSection
+      {!query.isError && (loading || months.length > 0) ? (
+        <ProfileSection
           title={t('pages.hr.attendance.profileMonthlyTitle')}
           bodyClassName="erp-employee-section-body--flush"
         >
@@ -605,33 +314,32 @@ export default function EmployeeAttendanceProfileSection({
               <Skeleton.Input active block style={{ height: 36 }} />
             </div>
           ) : (
-            <Table<AttendanceYearRecord>
-              rowKey="id"
+            // Fits the card (no sideways scroll) so an opened month's day
+            // rows get the full width and stack on phones.
+            <DataTable<ProfileAttendanceMonth>
+              rowKey="month"
               size="small"
-              className="erp-data-table erp-pro-table erp-users-table"
+              className="erp-pro-table erp-users-table erp-profile-att-months"
               pagination={false}
               columns={columns}
-              dataSource={records}
-              scroll={{ x: 'max-content' }}
+              dataSource={months}
+              scroll={false}
               expandable={{
                 expandedRowKeys: expandedKeys,
                 onExpandedRowsChange: setExpandedKeys,
+                expandRowByClick: true,
+                expandedRowClassName: () => 'erp-profile-att-expanded',
                 expandedRowRender: (row) => (
-                  <div className="p-3">
-                    <p className="mb-2 text-[12px] font-medium text-slate-500">
-                      {t('pages.hr.attendance.daily.title', {
-                        month: row.monthName || t(`hr.months.${row.month}`),
-                        year: row.year,
-                      })}
-                    </p>
-                    <DailyLogsTable logs={row.dailyLogs ?? []} t={t} />
-                  </div>
+                  <ProfileAttendanceMonthDays
+                    employeeId={employeeId}
+                    month={row.month}
+                    year={row.year}
+                  />
                 ),
-                rowExpandable: (row) => (row.dailyLogs?.length ?? 0) > 0,
               }}
             />
           )}
-        </AttendanceProfileSection>
+        </ProfileSection>
       ) : null}
 
       {isOwnProfile && bannerMonth != null ? (
@@ -640,7 +348,7 @@ export default function EmployeeAttendanceProfileSection({
           onClose={() => setShowFieldMovementForm(false)}
           onSuccess={() => {
             void flaggedQuery.refetch();
-            void myQuery.refetch();
+            void query.refetch();
           }}
           employeeId={employeeId}
           month={bannerMonth}

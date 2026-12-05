@@ -17,7 +17,7 @@
 | **Account** | Your name, employee details and account settings |
 | **Leave** | Your leave balances and history, and your site assignments |
 | **Overtime** | Your overtime for the year. Click **View all** for every sheet |
-| **Attendance** | Your monthly attendance and any days that need an explanation |
+| **Attendance** | Your absent and late days, a month-by-month breakdown and the status of each day. Days that need an explanation are flagged |
 | **Work Schedule** | Your working hours and the public holidays coming up |
 | **Documents** | Documents HR has filed for you |
 | **Contract** | Your employment contract |
