@@ -36,6 +36,7 @@ import { CheckCircle2, Pencil } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import AttendanceReviewRecordModal from '@/components/modules/hr/attendance/AttendanceReviewRecordModal';
 import FirstTierCoverageBadge from '@/components/modules/hr/attendance/FirstTierCoverageBadge';
+import FlagResolutionNotes from '@/components/modules/hr/attendance/FlagResolutionNotes';
 import {
   ClockCell,
   DRAWER_PREFIX,
@@ -930,6 +931,10 @@ function DayRow({
           </Tooltip>
         ) : null}
         <FirstTierCoverageBadge log={row} />
+        <FlagResolutionNotes
+          resolutions={row.flagResolutions}
+          canOpenRequest
+        />
       </div>
 
       <div className="erp-att-day-cell erp-att-day-in">

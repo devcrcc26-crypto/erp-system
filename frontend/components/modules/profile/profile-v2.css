@@ -654,19 +654,37 @@
   line-height: 1.35;
 }
 
-/* Issue: neutral text, amber icon. */
-.erp-profile-att-issue {
+/* Flag resolution notes under status (grey / amber only). */
+.erp-profile-att-issue.erp-att-flag-res,
+.erp-profile-att-status .erp-att-flag-res {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--erp-n-800, #1e293b);
   font-size: 12px;
   line-height: 1.35;
 }
 
-.erp-profile-att-issue svg {
+.erp-profile-att-status .erp-att-flag-res--grey {
+  color: var(--erp-n-600, #475569);
+}
+
+.erp-profile-att-status .erp-att-flag-res--amber {
+  color: var(--erp-n-800, #1e293b);
+}
+
+.erp-profile-att-status .erp-att-flag-res--amber svg {
   flex: none;
   color: #b54708;
+}
+
+.erp-profile-att-status .erp-att-flag-res-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.erp-profile-att-status .erp-att-flag-res-link:hover {
+  color: var(--erp-n-900, #0f172a);
 }
 
 .erp-profile-att-in {

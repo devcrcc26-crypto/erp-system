@@ -122,6 +122,7 @@ import {
   markPayrollAttendanceSnapshotStale,
   missingPunchSkipsChecks,
 } from '../utils/attendance-recalc-policy.util';
+import { resolveFlagResolutions } from '../utils/flag-resolution.util';
 import type { PolicyValues } from '../../../../shared/policy/policy-definitions';
 import {
   getPolicy,
@@ -3590,6 +3591,21 @@ export class AttendanceService
                     id: true,
                     status: true,
                     requestNumber: true,
+                    approvalRequestId: true,
+                    approvalRequest: {
+                      select: {
+                        id: true,
+                        status: true,
+                        tiers: {
+                          select: {
+                            tierOrder: true,
+                            decision: true,
+                            conditions: true,
+                          },
+                          orderBy: { tierOrder: 'asc' },
+                        },
+                      },
+                    },
                   },
                 },
               },
@@ -3625,6 +3641,7 @@ export class AttendanceService
     let dailyLogs: Array<
       (typeof record.dailyLogs)[number] & {
         coverageNote?: AttendanceDailyLogCoverageNote;
+        flagResolutions?: ReturnType<typeof resolveFlagResolutions>;
       }
     > = record.dailyLogs;
     if (coverageRequestIds.length > 0) {
@@ -3647,6 +3664,50 @@ export class AttendanceService
         coverageNotesByRequestId,
       );
     }
+
+    // Per-flag explanation notes for the profile / review drawer (display only).
+    const policyVersionRows = await loadPolicyVersionRows(this.prisma, companyId);
+    const missingPunchByDay = new Map<string, boolean>();
+    dailyLogs = dailyLogs.map((log) => {
+      const dayKey = dateToYyyyMmDd(log.date);
+      let missingPunchCountsAsHalfAbsent = missingPunchByDay.get(dayKey);
+      if (missingPunchCountsAsHalfAbsent === undefined) {
+        missingPunchCountsAsHalfAbsent = resolvePolicyValues(
+          policyVersionRows,
+          log.date,
+        ).missingPunchCountsAsHalfAbsent;
+        missingPunchByDay.set(dayKey, missingPunchCountsAsHalfAbsent);
+      }
+      const flagResolutions = resolveFlagResolutions({
+        dayStatus: log.dayStatus,
+        isWeekend: log.isWeekend,
+        isHoliday: log.isHoliday,
+        flag: log.flag,
+        clockInLocal: log.clockInLocal,
+        clockOutLocal: log.clockOutLocal,
+        correctedClockInLocal: log.correctedClockInLocal,
+        correctedClockOutLocal: log.correctedClockOutLocal,
+        isLastExportDay: log.isLastExportDay,
+        missingPunchCountsAsHalfAbsent,
+        fieldMovementEntries: log.fieldMovementEntries.map((entry) => ({
+          reason: entry.reason,
+          status: entry.status,
+          log: {
+            id: entry.log.id,
+            status: entry.log.status,
+            requestNumber: entry.log.requestNumber,
+            approvalRequestId: entry.log.approvalRequestId,
+            approvalRequest: entry.log.approvalRequest
+              ? {
+                  status: entry.log.approvalRequest.status,
+                  tiers: entry.log.approvalRequest.tiers,
+                }
+              : null,
+          },
+        })),
+      });
+      return { ...log, flagResolutions };
+    });
 
     return { ...record, dailyLogs, reviewCoverage };
   }

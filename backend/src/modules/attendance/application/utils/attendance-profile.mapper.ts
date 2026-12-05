@@ -11,6 +11,7 @@
 
 import { dateKey } from '../../../hr-shared/application/utils/day-coverage.util';
 import type { AttendanceDailyLogCoverageNote } from './attendance-daily-log-coverage-note.util';
+import type { FlagResolution } from './flag-resolution.util';
 
 /** Statuses that count towards "Absent days" and their weight. */
 const ABSENT_WEIGHT: Readonly<Record<string, number>> = {
@@ -45,6 +46,8 @@ export interface ProfileAttendanceDay {
   leaveType: string | null;
   coverageState: string | null;
   coverageNote?: AttendanceDailyLogCoverageNote;
+  /** Per-flag explanation notes (display only; from the daily-log loader). */
+  flagResolutions?: FlagResolution[];
 }
 
 /** Day-by-day breakdown of one month on the profile. */
@@ -101,6 +104,7 @@ export interface ProfileDaySource extends ProfileCountSource {
   siteAssignmentName: string | null;
   coverageState: string | null;
   coverageNote?: AttendanceDailyLogCoverageNote;
+  flagResolutions?: FlagResolution[];
 }
 
 /** Review coverage entry fields used to find the leave type of a day. */
@@ -176,6 +180,9 @@ export function toProfileAttendanceDay(
       requestNumber: log.coverageNote.requestNumber,
       approverRole: log.coverageNote.approverRole,
     };
+  }
+  if (log.flagResolutions && log.flagResolutions.length > 0) {
+    day.flagResolutions = log.flagResolutions.map((item) => ({ ...item }));
   }
   return day;
 }

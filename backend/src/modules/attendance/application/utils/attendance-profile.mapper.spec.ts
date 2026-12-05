@@ -199,6 +199,7 @@ describe('AttendanceService profile responses', () => {
         findMany: jest.fn(async () => (record ? [record] : [])),
       },
       approvalRequest: { findMany: jest.fn(async () => []) },
+      policySetting: { findMany: jest.fn(async () => []) },
     };
     const service = new AttendanceService(
       prisma as never,

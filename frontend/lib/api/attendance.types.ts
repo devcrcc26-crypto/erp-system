@@ -74,11 +74,35 @@ export interface AttendanceFieldMovementEntryLink {
   departureTime?: string | null;
   returnTime?: string | null;
   notes?: string | null;
+  status?: string;
   log: {
     id: string;
     status: string;
     requestNumber: string;
+    approvalRequestId?: string | null;
   };
+}
+
+/** Punch / early-leave flag explanation from the daily-log API (display only). */
+export type AttendanceFlagResolutionState =
+  | 'EXPLAINED_APPROVED'
+  | 'FIRST_TIER_APPROVED'
+  | 'PENDING'
+  | 'UNEXPLAINED'
+  | 'POLICY_NOT_COUNTED';
+
+export type AttendancePunchExplainFlag =
+  | 'MISSING_CLOCK_IN'
+  | 'MISSING_CLOCK_OUT'
+  | 'EARLY_LEAVE';
+
+export interface AttendanceFlagResolution {
+  flag: AttendancePunchExplainFlag;
+  state: AttendanceFlagResolutionState;
+  reasonCode: string | null;
+  requestNumber: string | null;
+  approvalRequestId: string | null;
+  fieldMovementLogId: string | null;
 }
 
 export interface AttendanceDailyLog {
@@ -134,6 +158,8 @@ export interface AttendanceDailyLog {
     requestNumber?: string;
     approverRole?: string;
   };
+  /** Per-flag explanation notes (backend-resolved; display only). */
+  flagResolutions?: AttendanceFlagResolution[];
   corrections?: AttendanceDailyLogCorrection[];
   fieldMovementEntries?: AttendanceFieldMovementEntryLink[];
 }
@@ -458,6 +484,7 @@ export interface ProfileAttendanceDay
     | 'flagResolved'
     | 'isLastExportDay'
     | 'coverageNote'
+    | 'flagResolutions'
   > {
   dayStatus: NonNullable<AttendanceDailyLog['dayStatus']>;
   siteAssignmentName: string | null;

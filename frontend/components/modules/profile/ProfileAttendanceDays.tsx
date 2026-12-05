@@ -1,14 +1,13 @@
 'use client';
 
 import { Skeleton, Tag } from 'antd';
-import { AlertTriangle, CalendarClock } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
 import FirstTierCoverageBadge from '@/components/modules/hr/attendance/FirstTierCoverageBadge';
+import FlagResolutionNotes from '@/components/modules/hr/attendance/FlagResolutionNotes';
 import {
   ClockCell,
-  FLAG_CONFIG,
   STATUS_CONFIG,
   isMutedDay,
-  resolveDayFlags,
   resolveDayStatus,
 } from '@/components/modules/hr/attendance/attendance-day-display';
 import {
@@ -101,8 +100,6 @@ function DayRow({ day }: { day: ProfileAttendanceDay }): React.ReactNode {
   const muted = isMutedDay(day);
   const detail = dayDetail(day, t);
   const schedule = scheduleLabel(day, t);
-  // Resolved flags were explained and accepted: no issue left to show.
-  const issues = resolveDayFlags(day).filter((item) => !item.resolved);
 
   return (
     <li
@@ -131,12 +128,11 @@ function DayRow({ day }: { day: ProfileAttendanceDay }): React.ReactNode {
         </Tag>
         {detail ? <span className="erp-profile-att-note">{detail}</span> : null}
         <FirstTierCoverageBadge log={day} />
-        {issues.map(({ flag }) => (
-          <span key={flag} className="erp-profile-att-issue">
-            <AlertTriangle size={12} strokeWidth={2.25} aria-hidden />
-            {t(FLAG_CONFIG[flag].labelKey)}
-          </span>
-        ))}
+        <FlagResolutionNotes
+          resolutions={day.flagResolutions}
+          canOpenRequest
+          className="erp-profile-att-issue"
+        />
       </div>
 
       <div className="erp-profile-att-cell erp-profile-att-in">

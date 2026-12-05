@@ -165,6 +165,16 @@ describe('ProfileAttendanceDayList', () => {
             date: '2026-11-04',
             clockOutLocal: null,
             flag: 'MISSING_CLOCK_OUT',
+            flagResolutions: [
+              {
+                flag: 'MISSING_CLOCK_OUT',
+                state: 'UNEXPLAINED',
+                reasonCode: null,
+                requestNumber: null,
+                approvalRequestId: null,
+                fieldMovementLogId: null,
+              },
+            ],
           }),
         ]}
       />,
@@ -172,6 +182,183 @@ describe('ProfileAttendanceDayList', () => {
     const [clean, missingOut] = screen.getAllByRole('listitem');
     expect(within(clean!).queryByText(/missing|early|scanned/i)).not.toBeInTheDocument();
     expect(within(missingOut!).getByText('Missing clock-out')).toBeInTheDocument();
+  });
+
+  it('EXPLAINED_APPROVED: grey note with reason and request number', () => {
+    render(
+      <ProfileAttendanceDayList
+        days={[
+          day({
+            clockOutLocal: null,
+            flag: 'MISSING_CLOCK_OUT',
+            flagResolutions: [
+              {
+                flag: 'MISSING_CLOCK_OUT',
+                state: 'EXPLAINED_APPROVED',
+                reasonCode: 'FORGOT_CLOCK_OUT',
+                requestNumber: 'FM-0042',
+                approvalRequestId: 'ar-1',
+                fieldMovementLogId: 'fm-1',
+              },
+            ],
+          }),
+        ]}
+      />,
+    );
+    const row = screen.getByRole('listitem');
+    expect(
+      within(row).getByText(/Missing clock-out · Explained: Forgot to clock out/),
+    ).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'FM-0042' })).toHaveAttribute(
+      'href',
+      '/approvals/ar-1',
+    );
+    expect(within(row).queryByRole('img', { hidden: true })).not.toBeInTheDocument();
+  });
+
+  it('FIRST_TIER_APPROVED: grey supervisor pending-HR note', () => {
+    render(
+      <ProfileAttendanceDayList
+        days={[
+          day({
+            clockOutLocal: null,
+            flag: 'MISSING_CLOCK_OUT',
+            flagResolutions: [
+              {
+                flag: 'MISSING_CLOCK_OUT',
+                state: 'FIRST_TIER_APPROVED',
+                reasonCode: 'FORGOT_CLOCK_OUT',
+                requestNumber: 'FM-0001',
+                approvalRequestId: 'ar-1',
+                fieldMovementLogId: 'fm-1',
+              },
+            ],
+          }),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Missing clock-out · Explanation approved by supervisor – pending HR',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('PENDING: amber explanation-pending note', () => {
+    render(
+      <ProfileAttendanceDayList
+        days={[
+          day({
+            clockOutLocal: null,
+            flag: 'MISSING_CLOCK_OUT',
+            flagResolutions: [
+              {
+                flag: 'MISSING_CLOCK_OUT',
+                state: 'PENDING',
+                reasonCode: 'FORGOT_CLOCK_OUT',
+                requestNumber: 'FM-0001',
+                approvalRequestId: 'ar-1',
+                fieldMovementLogId: 'fm-1',
+              },
+            ],
+          }),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText('Missing clock-out · Explanation pending approval'),
+    ).toBeInTheDocument();
+  });
+
+  it('UNEXPLAINED: amber flag label with warning icon', () => {
+    const { container } = render(
+      <ProfileAttendanceDayList
+        days={[
+          day({
+            clockOutLocal: null,
+            flag: 'MISSING_CLOCK_OUT',
+            flagResolutions: [
+              {
+                flag: 'MISSING_CLOCK_OUT',
+                state: 'UNEXPLAINED',
+                reasonCode: null,
+                requestNumber: null,
+                approvalRequestId: null,
+                fieldMovementLogId: null,
+              },
+            ],
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText('Missing clock-out')).toBeInTheDocument();
+    expect(container.querySelector('.erp-att-flag-res--amber svg')).not.toBeNull();
+  });
+
+  it('POLICY_NOT_COUNTED: grey not-counted note', () => {
+    render(
+      <ProfileAttendanceDayList
+        days={[
+          day({
+            dayStatus: 'PRESENT',
+            clockOutLocal: null,
+            flag: 'MISSING_CLOCK_OUT',
+            flagResolutions: [
+              {
+                flag: 'MISSING_CLOCK_OUT',
+                state: 'POLICY_NOT_COUNTED',
+                reasonCode: null,
+                requestNumber: null,
+                approvalRequestId: null,
+                fieldMovementLogId: null,
+              },
+            ],
+          }),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText('Missing clock-out · Not counted under current policy'),
+    ).toBeInTheDocument();
+  });
+
+  it('two flags: grey explained note and amber unexplained note', () => {
+    render(
+      <ProfileAttendanceDayList
+        days={[
+          day({
+            clockInLocal: null,
+            clockOutLocal: '15:00',
+            flag: 'EARLY_LEAVE',
+            flagResolutions: [
+              {
+                flag: 'MISSING_CLOCK_IN',
+                state: 'EXPLAINED_APPROVED',
+                reasonCode: 'FORGOT_CLOCK_IN',
+                requestNumber: 'FM-0099',
+                approvalRequestId: 'ar-9',
+                fieldMovementLogId: 'fm-9',
+              },
+              {
+                flag: 'EARLY_LEAVE',
+                state: 'UNEXPLAINED',
+                reasonCode: null,
+                requestNumber: null,
+                approvalRequestId: null,
+                fieldMovementLogId: null,
+              },
+            ],
+          }),
+        ]}
+      />,
+    );
+    const row = screen.getByRole('listitem');
+    expect(
+      within(row).getByText(/Missing clock-in · Explained: Forgot to clock in/),
+    ).toBeInTheDocument();
+    expect(within(row).getByText('Early departure')).toBeInTheDocument();
+    expect(row.querySelector('.erp-att-flag-res--grey')).not.toBeNull();
+    expect(row.querySelector('.erp-att-flag-res--amber')).not.toBeNull();
   });
 
   it('mutes day off and holiday rows and keeps absent rows unshaded', () => {
