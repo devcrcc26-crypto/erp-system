@@ -62,6 +62,14 @@ describe('resolveDayFlags', () => {
     ).toEqual([]);
   });
 
+  it('hides missing clocks when coveredByAttendanceRecord even if dayStatus is PRESENT', () => {
+    expect(
+      resolveDayFlags(log({ dayStatus: 'PRESENT', flag: 'MISSING_CLOCK_OUT' }), {
+        coveredByAttendanceRecord: true,
+      }),
+    ).toEqual([]);
+  });
+
   it('still shows unexplained missing clock-out', () => {
     expect(resolveDayFlags(log())).toEqual([
       { flag: 'MISSING_CLOCK_OUT', resolved: false },

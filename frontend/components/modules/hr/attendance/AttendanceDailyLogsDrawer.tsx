@@ -769,7 +769,9 @@ function DayRow({
   const config = STATUS_CONFIG[status];
   const clockInEffective = row.correctedClockInLocal ?? row.clockInLocal;
   const deduction = row.dayDeduction ?? 0;
-  const flags = resolveDayFlags(row);
+  const flags = resolveDayFlags(row, {
+    coveredByAttendanceRecord: coverage.length > 0,
+  });
   const dateLabel = d.format('D MMM');
 
   const explanationEntry = row.fieldMovementEntries?.find(

@@ -26,13 +26,18 @@ export default function FlagResolutionNotes({
   className,
 }: FlagResolutionNotesProps): React.ReactNode {
   const { t } = useEpcTranslation();
-  if (!resolutions || resolutions.length === 0) {
+  // Covered / policy-not-counted missing clocks are omitted by the API; skip
+  // POLICY_NOT_COUNTED if an older payload still includes it.
+  const visible = (resolutions ?? []).filter(
+    (item) => item.state !== 'POLICY_NOT_COUNTED',
+  );
+  if (visible.length === 0) {
     return null;
   }
 
   return (
     <>
-      {resolutions.map((item) => {
+      {visible.map((item) => {
         const flagLabel = t(FLAG_CONFIG[item.flag].labelKey);
         const reasonLabel = item.reasonCode
           ? t(`${FM_REASON_PREFIX}.${item.reasonCode}`)
@@ -81,12 +86,6 @@ export default function FlagResolutionNotes({
           case 'PENDING':
             tone = 'amber';
             body = t(`${DRAWER_PREFIX}.flagExplanationPending`, {
-              flag: flagLabel,
-            });
-            break;
-          case 'POLICY_NOT_COUNTED':
-            tone = 'grey';
-            body = t(`${DRAWER_PREFIX}.flagNotCountedPolicy`, {
               flag: flagLabel,
             });
             break;

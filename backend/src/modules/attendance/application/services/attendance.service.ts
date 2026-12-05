@@ -3668,6 +3668,10 @@ export class AttendanceService
     // Per-flag explanation notes for the profile / review drawer (display only).
     const policyVersionRows = await loadPolicyVersionRows(this.prisma, companyId);
     const missingPunchByDay = new Map<string, boolean>();
+    const coverageByLogId = new Map<string, boolean>();
+    for (const item of reviewCoverage) {
+      coverageByLogId.set(item.dailyLogId, true);
+    }
     dailyLogs = dailyLogs.map((log) => {
       const dayKey = dateToYyyyMmDd(log.date);
       let missingPunchCountsAsHalfAbsent = missingPunchByDay.get(dayKey);
@@ -3689,6 +3693,7 @@ export class AttendanceService
         correctedClockOutLocal: log.correctedClockOutLocal,
         isLastExportDay: log.isLastExportDay,
         missingPunchCountsAsHalfAbsent,
+        coveredByAttendanceRecord: coverageByLogId.has(log.id),
         fieldMovementEntries: log.fieldMovementEntries.map((entry) => ({
           reason: entry.reason,
           status: entry.status,

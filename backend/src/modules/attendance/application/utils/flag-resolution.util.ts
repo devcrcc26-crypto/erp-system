@@ -62,10 +62,15 @@ export interface FlagResolutionDayInput {
   isLastExportDay: boolean;
   fieldMovementEntries?: ReadonlyArray<FlagResolutionEntry>;
   /**
-   * When false, a one-punch MISSING_CLOCK_* flag is "not counted" under
-   * missingPunchCountsAsHalfAbsent (unless an explanation covers it).
+   * When false, a one-punch MISSING_CLOCK_* flag does not count and is
+   * hidden (no "not counted under policy" note).
    */
   missingPunchCountsAsHalfAbsent: boolean;
+  /**
+   * True when review coverage (site / WFH / leave / field movement) covers
+   * this day — even if dayStatus has not been recalculated yet.
+   */
+  coveredByAttendanceRecord?: boolean;
 }
 
 const NO_PUNCH_EXPECTED = new Set([
@@ -152,28 +157,37 @@ export function hasSubmittedExplanation(
  * Punch flags visible for the day (same rules as the shared frontend
  * resolveDayFlags for MISSING_CLOCK_* / EARLY_LEAVE).
  *
- * Missing clock-in / clock-out are never shown when the day is covered by
- * site / WFH / leave (or similar), or when any explanation has been submitted
- * for the day — stale stored flags are ignored in those cases.
+ * Missing clock-in / clock-out are never shown when:
+ * - the day is covered by site / WFH / leave (status or review record), or
+ * - any field-movement explanation has been submitted, or
+ * - policy does not count a one-punch miss (hide quietly — no note).
+ * Stale stored flags are ignored in those cases.
  */
 export function visiblePunchExplainFlags(
   day: FlagResolutionDayInput,
 ): PunchExplainFlag[] {
   const status = day.dayStatus ?? 'PRESENT';
-  const coveredNoPunch = NO_PUNCH_EXPECTED.has(status);
+  const coveredNoPunch =
+    NO_PUNCH_EXPECTED.has(status) || Boolean(day.coveredByAttendanceRecord);
   const explanationSubmitted = hasSubmittedExplanation(day.fieldMovementEntries);
+  const clockIn = day.correctedClockInLocal ?? day.clockInLocal;
+  const clockOut = day.correctedClockOutLocal ?? day.clockOutLocal;
+  const onePunchMissing =
+    (Boolean(clockIn) && !clockOut && !day.isLastExportDay) ||
+    (!clockIn && Boolean(clockOut));
+  const policyHidesMissingPunch =
+    !day.missingPunchCountsAsHalfAbsent && onePunchMissing;
+  const hideMissingClocks =
+    coveredNoPunch || explanationSubmitted || policyHidesMissingPunch;
   const expected =
     !day.isWeekend &&
     !day.isHoliday &&
     !coveredNoPunch &&
     !explanationSubmitted;
-  const clockIn = day.correctedClockInLocal ?? day.clockInLocal;
-  const clockOut = day.correctedClockOutLocal ?? day.clockOutLocal;
   const stored = day.flag === 'NONE' ? null : day.flag;
   const flags: PunchExplainFlag[] = [];
 
-  // Covered / explained days: never surface missing-punch flags (ignore stored).
-  if (!coveredNoPunch && !explanationSubmitted) {
+  if (!hideMissingClocks) {
     if (stored === 'MISSING_CLOCK_IN' || (expected && !clockIn)) {
       flags.push('MISSING_CLOCK_IN');
     }
@@ -219,17 +233,13 @@ function fromEntry(
 
 /**
  * Resolves display state for each visible punch / early-leave flag on a day.
- * Priority: approved FM → first-tier FM → pending FM → policy not counted → unexplained.
+ * Priority: approved FM → first-tier FM → pending FM → unexplained.
+ * Covered / policy-not-counted missing clocks are omitted (not annotated).
  */
 export function resolveFlagResolutions(
   day: FlagResolutionDayInput,
 ): FlagResolution[] {
   const entries = day.fieldMovementEntries ?? [];
-  const clockIn = day.correctedClockInLocal ?? day.clockInLocal;
-  const clockOut = day.correctedClockOutLocal ?? day.clockOutLocal;
-  const onePunchMissing =
-    (Boolean(clockIn) && !clockOut && !day.isLastExportDay) ||
-    (!clockIn && Boolean(clockOut));
 
   return visiblePunchExplainFlags(day).map((flag) => {
     const entry = pickMatchingEntry(flag, entries);
@@ -246,14 +256,6 @@ export function resolveFlagResolutions(
       if (isOpenEntry(entry)) {
         return fromEntry(flag, entry, 'PENDING');
       }
-    }
-
-    if (
-      (flag === 'MISSING_CLOCK_IN' || flag === 'MISSING_CLOCK_OUT') &&
-      !day.missingPunchCountsAsHalfAbsent &&
-      onePunchMissing
-    ) {
-      return { ...emptyResolution(flag), state: 'POLICY_NOT_COUNTED' };
     }
 
     return emptyResolution(flag);

@@ -162,7 +162,7 @@ describe('resolveFlagResolutions', () => {
     ]);
   });
 
-  it('POLICY_NOT_COUNTED: missing punch with missingPunchCountsAsHalfAbsent off', () => {
+  it('hides missing punch when missingPunchCountsAsHalfAbsent is off', () => {
     const result = resolveFlagResolutions(
       day({
         dayStatus: 'PRESENT',
@@ -170,12 +170,18 @@ describe('resolveFlagResolutions', () => {
         fieldMovementEntries: [],
       }),
     );
-    expect(result[0]).toMatchObject({
-      flag: 'MISSING_CLOCK_OUT',
-      state: 'POLICY_NOT_COUNTED',
-      reasonCode: null,
-      requestNumber: null,
-    });
+    expect(result).toEqual([]);
+  });
+
+  it('hides missing clocks when coveredByAttendanceRecord even if dayStatus is PRESENT', () => {
+    const result = resolveFlagResolutions(
+      day({
+        dayStatus: 'PRESENT',
+        flag: 'MISSING_CLOCK_OUT',
+        coveredByAttendanceRecord: true,
+      }),
+    );
+    expect(result).toEqual([]);
   });
 
   it('two flags: missing clock-in explained (hidden), early leave unexplained', () => {

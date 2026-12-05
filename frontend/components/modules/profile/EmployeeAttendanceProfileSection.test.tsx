@@ -252,8 +252,8 @@ describe('ProfileAttendanceDayList', () => {
     expect(container.querySelector('.erp-att-flag-res--amber svg')).not.toBeNull();
   });
 
-  it('POLICY_NOT_COUNTED: grey not-counted note', () => {
-    render(
+  it('POLICY_NOT_COUNTED: note is hidden (not counted → do not show)', () => {
+    const { container } = render(
       <ProfileAttendanceDayList
         days={[
           day({
@@ -275,8 +275,9 @@ describe('ProfileAttendanceDayList', () => {
       />,
     );
     expect(
-      screen.getByText('Missing clock-out · Not counted under current policy'),
-    ).toBeInTheDocument();
+      screen.queryByText('Missing clock-out · Not counted under current policy'),
+    ).toBeNull();
+    expect(container.querySelector('.erp-att-flag-res')).toBeNull();
   });
 
   it('EARLY_LEAVE explained: grey note with reason and request number', () => {

@@ -151,6 +151,14 @@ export function hasSubmittedDayExplanation(
   });
 }
 
+export interface ResolveDayFlagsOptions {
+  /**
+   * True when review coverage (site / WFH / leave / field movement) covers
+   * this day — even if dayStatus has not been recalculated yet.
+   */
+  coveredByAttendanceRecord?: boolean;
+}
+
 /**
  * Flags shown for a day: the stored review flag (which carries the resolved
  * state) plus any missing clock-in / clock-out on a day the employee was
@@ -158,14 +166,17 @@ export function hasSubmittedDayExplanation(
  * stored flag holds one value, so a day missing both punches shows both here.
  *
  * Missing clock-in / out are never shown when the day is covered by site /
- * WFH / leave, or when any explanation has been submitted for the day.
+ * WFH / leave / FM, or when any explanation has been submitted for the day.
  */
 export function resolveDayFlags(
   log: DayDisplaySource,
+  options?: ResolveDayFlagsOptions,
 ): Array<{ flag: DayFlag; resolved: boolean }> {
   const stored = log.flag === 'NONE' ? null : log.flag;
   const status = resolveDayStatus(log);
-  const coveredNoPunch = NO_PUNCH_EXPECTED.has(status);
+  const coveredNoPunch =
+    NO_PUNCH_EXPECTED.has(status) ||
+    Boolean(options?.coveredByAttendanceRecord);
   const explanationSubmitted = hasSubmittedDayExplanation(log);
   const expected =
     !log.isWeekend &&
