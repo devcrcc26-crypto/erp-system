@@ -11,7 +11,11 @@ function entry(opts: {
   logStatus?: string;
   requestNumber?: string;
   approvalRequestId?: string | null;
-  tiers?: Array<{ tierOrder: number; decision: string; conditions?: unknown }>;
+  tiers?: Array<{
+    tierOrder: number;
+    decision: 'APPROVED' | 'PENDING' | 'CONDITIONALLY_APPROVED' | 'SKIPPED';
+    conditions?: unknown;
+  }>;
   requestStatus?: string;
 }): FlagResolutionEntry {
   const tiers = opts.tiers;
@@ -26,7 +30,11 @@ function entry(opts: {
       approvalRequest: tiers
         ? {
             status: opts.requestStatus ?? 'IN_REVIEW',
-            tiers,
+            tiers: tiers.map((tier) => ({
+              tierOrder: tier.tierOrder,
+              decision: tier.decision,
+              conditions: tier.conditions ?? [],
+            })),
           }
         : null,
     },

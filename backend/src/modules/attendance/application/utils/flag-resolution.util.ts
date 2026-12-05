@@ -1,4 +1,7 @@
-import { isFirstTierCoverageActive } from './first-tier-coverage.util';
+import {
+  isFirstTierCoverageActive,
+  type CoverageApprovalRequest,
+} from './first-tier-coverage.util';
 
 /** Punch / early-leave flags that can be explained by a field movement. */
 export type PunchExplainFlag =
@@ -42,14 +45,7 @@ export interface FlagResolutionEntry {
     status: string;
     requestNumber: string;
     approvalRequestId?: string | null;
-    approvalRequest?: {
-      status: string;
-      tiers: ReadonlyArray<{
-        tierOrder: number;
-        decision: string;
-        conditions?: unknown;
-      }>;
-    } | null;
+    approvalRequest?: CoverageApprovalRequest | null;
   };
 }
 
