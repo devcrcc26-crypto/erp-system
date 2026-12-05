@@ -142,30 +142,53 @@ function pickMatchingEntry(
   return matching.find(isOpenEntry) ?? matching[0] ?? null;
 }
 
+/** True when any non-draft field-movement explanation exists for the day. */
+export function hasSubmittedExplanation(
+  entries: ReadonlyArray<FlagResolutionEntry> | undefined,
+): boolean {
+  if (!entries || entries.length === 0) {
+    return false;
+  }
+  return entries.some((entry) => isApprovedEntry(entry) || isOpenEntry(entry));
+}
+
 /**
  * Punch flags visible for the day (same rules as the shared frontend
  * resolveDayFlags for MISSING_CLOCK_* / EARLY_LEAVE).
+ *
+ * Missing clock-in / clock-out are never shown when the day is covered by
+ * site / WFH / leave (or similar), or when any explanation has been submitted
+ * for the day — stale stored flags are ignored in those cases.
  */
 export function visiblePunchExplainFlags(
   day: FlagResolutionDayInput,
 ): PunchExplainFlag[] {
   const status = day.dayStatus ?? 'PRESENT';
+  const coveredNoPunch = NO_PUNCH_EXPECTED.has(status);
+  const explanationSubmitted = hasSubmittedExplanation(day.fieldMovementEntries);
   const expected =
-    !day.isWeekend && !day.isHoliday && !NO_PUNCH_EXPECTED.has(status);
+    !day.isWeekend &&
+    !day.isHoliday &&
+    !coveredNoPunch &&
+    !explanationSubmitted;
   const clockIn = day.correctedClockInLocal ?? day.clockInLocal;
   const clockOut = day.correctedClockOutLocal ?? day.clockOutLocal;
   const stored = day.flag === 'NONE' ? null : day.flag;
   const flags: PunchExplainFlag[] = [];
 
-  if (stored === 'MISSING_CLOCK_IN' || (expected && !clockIn)) {
-    flags.push('MISSING_CLOCK_IN');
+  // Covered / explained days: never surface missing-punch flags (ignore stored).
+  if (!coveredNoPunch && !explanationSubmitted) {
+    if (stored === 'MISSING_CLOCK_IN' || (expected && !clockIn)) {
+      flags.push('MISSING_CLOCK_IN');
+    }
+    if (
+      stored === 'MISSING_CLOCK_OUT' ||
+      (expected && !clockOut && !day.isLastExportDay)
+    ) {
+      flags.push('MISSING_CLOCK_OUT');
+    }
   }
-  if (
-    stored === 'MISSING_CLOCK_OUT' ||
-    (expected && !clockOut && !day.isLastExportDay)
-  ) {
-    flags.push('MISSING_CLOCK_OUT');
-  }
+
   if (stored === 'EARLY_LEAVE') {
     flags.push('EARLY_LEAVE');
   }

@@ -114,7 +114,15 @@ export type DayDisplaySource = Pick<
   | 'correctedClockInLocal'
   | 'correctedClockOutLocal'
   | 'isLastExportDay'
+  | 'fieldMovementEntries'
 >;
+
+const ACTIVE_EXPLANATION_STATUSES = new Set([
+  'SUBMITTED',
+  'IN_REVIEW',
+  'PENDING',
+  'APPROVED',
+]);
 
 export function resolveDayStatus(log: Pick<AttendanceDailyLog, 'dayStatus'>): DayStatus {
   return log.dayStatus ?? 'PRESENT';
@@ -129,20 +137,41 @@ export function isMutedDay(
   );
 }
 
+/** True when a non-draft field-movement explanation exists for the day. */
+export function hasSubmittedDayExplanation(
+  log: Pick<AttendanceDailyLog, 'fieldMovementEntries'>,
+): boolean {
+  const entries = log.fieldMovementEntries;
+  if (!entries || entries.length === 0) {
+    return false;
+  }
+  return entries.some((entry) => {
+    const status = entry.status ?? entry.log?.status;
+    return typeof status === 'string' && ACTIVE_EXPLANATION_STATUSES.has(status);
+  });
+}
+
 /**
  * Flags shown for a day: the stored review flag (which carries the resolved
  * state) plus any missing clock-in / clock-out on a day the employee was
  * expected at the clock, judged from the effective (corrected) times. The
  * stored flag holds one value, so a day missing both punches shows both here.
+ *
+ * Missing clock-in / out are never shown when the day is covered by site /
+ * WFH / leave, or when any explanation has been submitted for the day.
  */
 export function resolveDayFlags(
   log: DayDisplaySource,
 ): Array<{ flag: DayFlag; resolved: boolean }> {
   const stored = log.flag === 'NONE' ? null : log.flag;
+  const status = resolveDayStatus(log);
+  const coveredNoPunch = NO_PUNCH_EXPECTED.has(status);
+  const explanationSubmitted = hasSubmittedDayExplanation(log);
   const expected =
     !log.isWeekend &&
     !log.isHoliday &&
-    !NO_PUNCH_EXPECTED.has(resolveDayStatus(log));
+    !coveredNoPunch &&
+    !explanationSubmitted;
   const clockIn = log.correctedClockInLocal ?? log.clockInLocal;
   const clockOut = log.correctedClockOutLocal ?? log.clockOutLocal;
   const flags: Array<{ flag: DayFlag; resolved: boolean }> = [];
@@ -150,14 +179,16 @@ export function resolveDayFlags(
     flags.push({ flag, resolved: stored === flag && log.flagResolved });
   };
 
-  if (stored === 'MISSING_CLOCK_IN' || (expected && !clockIn)) {
-    push('MISSING_CLOCK_IN');
-  }
-  if (
-    stored === 'MISSING_CLOCK_OUT' ||
-    (expected && !clockOut && !log.isLastExportDay)
-  ) {
-    push('MISSING_CLOCK_OUT');
+  if (!coveredNoPunch && !explanationSubmitted) {
+    if (stored === 'MISSING_CLOCK_IN' || (expected && !clockIn)) {
+      push('MISSING_CLOCK_IN');
+    }
+    if (
+      stored === 'MISSING_CLOCK_OUT' ||
+      (expected && !clockOut && !log.isLastExportDay)
+    ) {
+      push('MISSING_CLOCK_OUT');
+    }
   }
   if (stored === 'EARLY_LEAVE') {
     push('EARLY_LEAVE');

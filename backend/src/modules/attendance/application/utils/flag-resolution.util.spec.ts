@@ -53,7 +53,7 @@ function day(
 }
 
 describe('resolveFlagResolutions', () => {
-  it('EXPLAINED_APPROVED: approved field movement with matching reason', () => {
+  it('hides missing clock-out when an approved explanation is submitted', () => {
     const result = resolveFlagResolutions(
       day({
         fieldMovementEntries: [
@@ -66,19 +66,10 @@ describe('resolveFlagResolutions', () => {
         ],
       }),
     );
-    expect(result).toEqual([
-      {
-        flag: 'MISSING_CLOCK_OUT',
-        state: 'EXPLAINED_APPROVED',
-        reasonCode: 'FORGOT_CLOCK_OUT',
-        requestNumber: 'FM-0042',
-        approvalRequestId: 'ar-1',
-        fieldMovementLogId: 'fm-log-1',
-      },
-    ]);
+    expect(result).toEqual([]);
   });
 
-  it('FIRST_TIER_APPROVED: open request with first tier approved', () => {
+  it('hides missing clock-out when first-tier explanation is submitted', () => {
     const result = resolveFlagResolutions(
       day({
         fieldMovementEntries: [
@@ -94,16 +85,10 @@ describe('resolveFlagResolutions', () => {
         ],
       }),
     );
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({
-      flag: 'MISSING_CLOCK_OUT',
-      state: 'FIRST_TIER_APPROVED',
-      reasonCode: 'FORGOT_CLOCK_OUT',
-      requestNumber: 'FM-0001',
-    });
+    expect(result).toEqual([]);
   });
 
-  it('PENDING: explanation submitted but not approved', () => {
+  it('hides missing clock-out when explanation is pending approval', () => {
     const result = resolveFlagResolutions(
       day({
         fieldMovementEntries: [
@@ -119,11 +104,40 @@ describe('resolveFlagResolutions', () => {
         ],
       }),
     );
-    expect(result[0]).toMatchObject({
-      flag: 'MISSING_CLOCK_OUT',
-      state: 'PENDING',
-      reasonCode: 'FORGOT_CLOCK_OUT',
-    });
+    expect(result).toEqual([]);
+  });
+
+  it('hides missing clocks on site / WFH / leave even with a stale stored flag', () => {
+    for (const dayStatus of ['ON_SITE', 'WORK_FROM_HOME', 'LEAVE'] as const) {
+      const result = resolveFlagResolutions(
+        day({
+          dayStatus,
+          flag: 'MISSING_CLOCK_OUT',
+          clockInLocal: null,
+          clockOutLocal: null,
+        }),
+      );
+      expect(result).toEqual([]);
+    }
+  });
+
+  it('hides missing clocks when any field-visit explanation is submitted', () => {
+    const result = resolveFlagResolutions(
+      day({
+        dayStatus: 'PRESENT',
+        flag: 'MISSING_CLOCK_IN',
+        clockInLocal: null,
+        clockOutLocal: null,
+        fieldMovementEntries: [
+          entry({
+            reason: 'FIELD_VISIT',
+            status: 'SUBMITTED',
+            logStatus: 'SUBMITTED',
+          }),
+        ],
+      }),
+    );
+    expect(result).toEqual([]);
   });
 
   it('UNEXPLAINED: no matching field movement', () => {
@@ -156,7 +170,7 @@ describe('resolveFlagResolutions', () => {
     });
   });
 
-  it('two flags: missing clock-in explained, early leave unexplained', () => {
+  it('two flags: missing clock-in explained (hidden), early leave unexplained', () => {
     const result = resolveFlagResolutions(
       day({
         dayStatus: 'HALF_ABSENT',
@@ -175,20 +189,41 @@ describe('resolveFlagResolutions', () => {
     );
     expect(result).toEqual([
       {
-        flag: 'MISSING_CLOCK_IN',
-        state: 'EXPLAINED_APPROVED',
-        reasonCode: 'FORGOT_CLOCK_IN',
-        requestNumber: 'FM-0099',
-        approvalRequestId: 'ar-1',
-        fieldMovementLogId: 'fm-log-1',
-      },
-      {
         flag: 'EARLY_LEAVE',
         state: 'UNEXPLAINED',
         reasonCode: null,
         requestNumber: null,
         approvalRequestId: null,
         fieldMovementLogId: null,
+      },
+    ]);
+  });
+
+  it('EARLY_LEAVE with matching approved explanation → EXPLAINED_APPROVED note', () => {
+    const result = resolveFlagResolutions(
+      day({
+        dayStatus: 'PRESENT',
+        flag: 'EARLY_LEAVE',
+        clockInLocal: '08:00',
+        clockOutLocal: '15:00',
+        fieldMovementEntries: [
+          entry({
+            reason: 'EARLY_LEAVE',
+            status: 'APPROVED',
+            logStatus: 'APPROVED',
+            requestNumber: 'FM-0011',
+          }),
+        ],
+      }),
+    );
+    expect(result).toEqual([
+      {
+        flag: 'EARLY_LEAVE',
+        state: 'EXPLAINED_APPROVED',
+        reasonCode: 'EARLY_LEAVE',
+        requestNumber: 'FM-0011',
+        approvalRequestId: 'ar-1',
+        fieldMovementLogId: 'fm-log-1',
       },
     ]);
   });
